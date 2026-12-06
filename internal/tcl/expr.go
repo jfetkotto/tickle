@@ -763,6 +763,17 @@ func (in *Interp) evalExpr(n *exprNode) (val, error) {
 }
 
 func unaryOp(op string, a val) (val, error) {
+	if op == "!" || op == "~" {
+		if n, ok := a.tryNumber(); ok && n.k == kFloat && math.IsNaN(n.f) {
+			text := "NaN"
+			if !a.isNum {
+				text = a.s
+			}
+			ex := errorf("cannot use non-numeric floating-point value \"%s\" as operand of %q", text, op)
+			ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
+			return val{}, ex
+		}
+	}
 	if op == "!" {
 		b, err := a.boolean()
 		if err != nil {
@@ -841,9 +852,14 @@ func binaryOp(op string, a, b val) (val, error) {
 	for _, o := range [...]struct {
 		n    num
 		side string
-	}{{x, "left "}, {y, "right "}} {
+		v    val
+	}{{x, "left ", a}, {y, "right ", b}} {
 		if o.n.k == kFloat && math.IsNaN(o.n.f) {
-			ex := errorf("cannot use non-numeric floating-point value \"NaN\" as %soperand of %q", o.side, op)
+			text := "NaN"
+			if !o.v.isNum {
+				text = o.v.s
+			}
+			ex := errorf("cannot use non-numeric floating-point value \"%s\" as %soperand of %q", text, o.side, op)
 			ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
 			return val{}, ex
 		}
@@ -1444,7 +1460,7 @@ func registerMathCommands(in *Interp) {
 // registerMathOps defines the tcl::mathop commands, which apply an expr
 // operator to their arguments.
 func registerMathOps(in *Interp) {
-	usage := func(name, u string) error { return wrongArgs("tcl::mathop::" + name + " " + u) }
+	usage := func(name, u string) error { return wrongArgs(name + " " + u) }
 	fold := func(op string, ident int64) CmdFunc {
 		return func(in *Interp, c *Call) (string, error) {
 			a := c.Args[1:]
@@ -1457,7 +1473,13 @@ func registerMathOps(in *Interp) {
 			}
 			acc := strVal(a[0])
 			for _, x := range a[1:] {
-				v, err := binaryOp(op, acc, strVal(x))
+				var v val
+				var err error
+				if len(a) > 2 && (op == "&" || op == "|" || op == "^") && literalCmdWord(c) {
+					v, err = binaryOp(op, strVal(x), acc)
+				} else {
+					v, err = binaryOp(op, acc, strVal(x))
+				}
 				if err != nil {
 					return "", err
 				}
@@ -1500,7 +1522,7 @@ func registerMathOps(in *Interp) {
 					v, err := unaryOp("-", strVal(a[0]))
 					return v.String(), err
 				}
-				v, err := binaryOp("/", numVal(intNum(1)), strVal(a[0]))
+				v, err := binaryOp("/", numVal(floatNum(1)), strVal(a[0]))
 				return v.String(), err
 			}
 			acc := strVal(a[0])
@@ -1514,7 +1536,7 @@ func registerMathOps(in *Interp) {
 			return acc.String(), nil
 		})
 	}
-	for _, op := range []string{"%", "<<", ">>", "ne", "in", "ni"} {
+	for _, op := range []string{"%", "<<", ">>", "!=", "ne", "in", "ni"} {
 		op := op
 		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
 			if len(c.Args) != 3 {
@@ -1528,7 +1550,7 @@ func registerMathOps(in *Interp) {
 		op := op
 		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
 			if len(c.Args) != 2 {
-				return "", usage(op, "x")
+				return "", usage(op, map[string]string{"!": "boolean", "~": "integer"}[op])
 			}
 			v, err := unaryOp(op, strVal(c.Args[1]))
 			return v.String(), err
@@ -1568,4 +1590,15 @@ func badBool(s string) *Exception {
 		return errorf("expected boolean value but got a list")
 	}
 	return errorf("expected boolean value but got %q", s)
+}
+
+// literalCmdWord reports whether the command name of c was a literal word, as
+// a compiled command's is.
+func literalCmdWord(c *Call) bool {
+	w := c.Word(0)
+	if w == nil {
+		return false
+	}
+	_, ok := w.Literal()
+	return ok
 }
