@@ -36,6 +36,8 @@ type ooClass struct {
 	mixins    []*ooClass
 	mixinOf   []*ooClass
 	mixinObjs []*ooObject // objects with this class as a mixin
+	defClass  *namespace // definition namespaces (TIP 524)
+	defInst   *namespace
 	slot      bool
 	filters   []string
 	instances []*ooObject
@@ -292,6 +294,14 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 	my := &command{name: o.ns.prefix() + "my", ooObj: o, ooKind: "privateObject"}
 	my.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, false) }
 	in.cmds[o.ns.prefix()+"my"] = my
+	mc := &command{name: o.ns.prefix() + "myclass", ooObj: o, ooKind: "privateClass"}
+	mc.fn = func(in *Interp, c *Call) (string, error) {
+		if o.class == nil || o.class.obj == nil {
+			return "", ooErr("TCL OO MONKEY_BUSINESS", "object has no class")
+		}
+		return in.ooInvoke(o.class.obj, c, false)
+	}
+	in.cmds[o.ns.prefix()+"myclass"] = mc
 	if cls != nil {
 		cls.instances = append(cls.instances, o)
 	}
@@ -368,6 +378,7 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 		}
 	}
 	delete(in.cmds, o.ns.prefix()+"my")
+	delete(in.cmds, o.ns.prefix()+"myclass")
 	if !o.ns.dead && o.ns.parent != nil {
 		in.deleteNS(o.ns)
 	}
@@ -650,6 +661,8 @@ func (in *Interp) registerOO() {
 	in.Register("oo::define", cmdOODefine)
 	in.Register("oo::objdefine", cmdOOObjdefine)
 	in.Register("oo::copy", cmdOOCopy)
+	st.class.defClass = st.defNS
+	st.object.defInst = st.objNS
 	in.registerOOSlots()
 	in.Register("oo::DelegateName", func(in *Interp, c *Call) (string, error) {
 		return c.Args[1] + ":: oo ::delegate", nil
@@ -824,6 +837,9 @@ func (in *Interp) ooConstruct(o *ooObject, args []string, label string) error {
 	}
 	cc := &ooCall{obj: o, chain: chain, name: "<constructor>", label: label}
 	_, err := in.ooRun(cc, args)
+	if err == nil && (o.dead || o.dying) {
+		return ooErr("TCL OO STILL_CREATING", "object deleted in constructor")
+	}
 	return err
 }
 

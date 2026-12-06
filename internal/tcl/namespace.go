@@ -136,6 +136,11 @@ func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, st
 // to the current namespace then globally, an unqualified one in the current
 // namespace then in the global one.
 func (in *Interp) findCmd(name string) (*command, string, bool) {
+	if df := in.cur.def; df != nil && !strings.HasPrefix(name, "::") {
+		if c, ok := in.defCommand(df, name, false); ok {
+			return c, c.name, true
+		}
+	}
 	if strings.HasPrefix(name, "::") {
 		key := strings.TrimLeft(name, ":")
 		c, ok := in.cmds[key]
@@ -265,4 +270,40 @@ func (in *Interp) findCmdIn(ns *namespace, name string) (*command, string, bool)
 	in.cur.ns = ns
 	defer func() { in.cur.ns = saved }()
 	return in.findCmd(name)
+}
+
+// defCommand looks name up among the definition commands for d: those of
+// the definition namespaces of the classes of the object being defined, then
+// oo::define or oo::objdefine themselves.
+func (in *Interp) defCommand(d *ooDef, name string, abbrev bool) (*command, bool) {
+	var spaces []*namespace
+	for _, c := range d.obj.classChainOf() {
+		if d.object && c.defInst != nil {
+			spaces = append(spaces, c.defInst)
+		} else if !d.object && c.defClass != nil {
+			spaces = append(spaces, c.defClass)
+		}
+	}
+	for _, ns := range spaces {
+		if c, ok := in.cmds[ns.prefix()+name]; ok {
+			return c, true
+		}
+	}
+	for _, ns := range spaces {
+		if !abbrev {
+			continue
+		}
+		var cand *command
+		n := 0
+		pre := ns.prefix()
+		for k, v := range in.cmds {
+			if strings.HasPrefix(k, pre+name) && !strings.Contains(k[len(pre):], "::") {
+				cand, n = v, n+1
+			}
+		}
+		if n == 1 {
+			return cand, true
+		}
+	}
+	return nil, false
 }

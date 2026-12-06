@@ -258,7 +258,33 @@ func (in *Interp) registerOODefine() {
 		return in.Eval(c.Args[1])
 	})
 	in.cmds[st.defNS.prefix()+"initialize"] = in.cmds[st.defNS.prefix()+"initialise"]
-	reg(st.defNS, "definitionnamespace", false, func(in *Interp, d *ooDef, c *Call) (string, error) { return "", nil })
+	reg(st.defNS, "definitionnamespace", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		a := c.Args[1:]
+		if len(a) < 1 || len(a) > 2 {
+			return "", wrongArgs("definitionnamespace ?kind? namespace")
+		}
+		inst := false
+		if len(a) == 2 {
+			switch a[0] {
+			case "-class":
+			case "-instance":
+				inst = true
+			default:
+				return "", ooErr("TCL LOOKUP INDEX kind", "bad kind %q: must be -class or -instance", a[0])
+			}
+			a = a[1:]
+		}
+		ns := in.findNS(a[0], false)
+		if ns == nil {
+			return "", ooErr("TCL LOOKUP NAMESPACE "+a[0], "namespace %q not found", a[0])
+		}
+		if inst {
+			d.cls.defInst = ns
+		} else {
+			d.cls.defClass = ns
+		}
+		return "", nil
+	})
 	reg(st.defNS, "classmethod", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) < 3 || len(c.Args) > 4 {
 			return "", d.wrong("classmethod name ?args body?")
@@ -939,6 +965,28 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 			}
 		}
 		return JoinList(out), nil
+	case "definitionnamespace":
+		if len(a) < 1 || len(a) > 2 {
+			return "", wrongArgs("info class definitionnamespace className ?kind?")
+		}
+		inst := false
+		if len(a) == 2 {
+			switch a[1] {
+			case "-class":
+			case "-instance":
+				inst = true
+			default:
+				return "", ooErr("TCL LOOKUP INDEX kind", "bad kind %q: must be -class or -instance", a[1])
+			}
+		}
+		ns := cl.defClass
+		if inst {
+			ns = cl.defInst
+		}
+		if ns == nil {
+			return "", nil
+		}
+		return ns.name, nil
 	case "mixins":
 		return names(cl.mixins), nil
 	case "mixinof":
