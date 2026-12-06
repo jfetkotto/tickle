@@ -5,12 +5,13 @@ package tcl
 // is swapped as it does.
 
 type coMsg struct {
-	val  string
-	err  error
-	to   []string // yieldto: the command the resumer should run
-	fin  bool     // the coroutine body has finished
-	kill bool     // unwind and exit
-	args []string
+	val   string
+	err   error
+	to    []string // yieldto: the command the resumer should run
+	fin   bool     // the coroutine body has finished
+	kill  bool     // unwind and exit
+	args  []string
+	probe []string // coroprobe: run this in the coroutine, then stay suspended
 }
 
 type coroState struct {
@@ -38,6 +39,7 @@ type coro struct {
 	running bool
 	done    bool
 	toMode  bool // suspended in yieldto
+	injects [][]string
 }
 
 type coKill struct{}
@@ -75,9 +77,6 @@ func cmdCoroutine(in *Interp, c *Call) (string, error) {
 		return "", wrongArgs("coroutine name cmd ?arg ...?")
 	}
 	key, ns := in.defineKey(c.Args[1])
-	if _, ok := in.cmds[key]; ok {
-		return "", errorf("command %q already exists", c.Args[1])
-	}
 	co := &coro{name: c.Args[1], key: key, resume: make(chan coMsg), yield: make(chan coMsg)}
 	base := in.global
 	if ns != in.globalNS {
@@ -190,12 +189,85 @@ func cmdYieldto(in *Interp, c *Call) (string, error) {
 }
 
 func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
-	co.yield <- m
-	r := <-co.resume
-	if r.kill {
-		panic(coKill{})
+	op := "yield"
+	if m.to != nil {
+		op = "yieldto"
 	}
+	co.yield <- m
+	var r coMsg
+	for {
+		r = <-co.resume
+		if r.kill {
+			panic(coKill{})
+		}
+		if r.probe == nil {
+			break
+		}
+		res, err := in.Eval(JoinList(r.probe))
+		co.yield <- coMsg{val: res, err: err}
+	}
+	val := r.val
+	// Injected commands run in the coroutine in place of the resumption, the
+	// most recent first, each passing its result on.
+	for len(co.injects) > 0 {
+		inj := co.injects[len(co.injects)-1]
+		co.injects = co.injects[:len(co.injects)-1]
+		res, err := in.Eval(JoinList(append(append([]string(nil), inj...), op, val)))
+		if err != nil {
+			return "", err
+		}
+		val = res
+	}
+	return val, r.err
+}
+
+func (in *Interp) coroArg(c *Call, what string) (*coro, error) {
+	if len(c.Args) < 3 {
+		return nil, wrongArgs(c.Args[0] + " coroName cmd ?arg1 arg2 ...?")
+	}
+	cmd, _, ok := in.findCmd(c.Args[1])
+	if !ok || cmd.coro == nil || cmd.coro.done {
+		return nil, errorf("can only inject a %scommand into a coroutine", what)
+	}
+	return cmd.coro, nil
+}
+
+func cmdCoroinject(in *Interp, c *Call) (string, error) {
+	co, err := in.coroArg(c, "")
+	if err != nil {
+		return "", err
+	}
+	co.injects = append(co.injects, append([]string(nil), c.Args[2:]...))
+	return "", nil
+}
+
+func cmdCoroprobe(in *Interp, c *Call) (string, error) {
+	co, err := in.coroArg(c, "probe ")
+	if err != nil {
+		return "", err
+	}
+	if co.running {
+		return "", errorf("can only inject a probe command into a suspended coroutine")
+	}
+	r := in.enterCoro(co, coMsg{probe: append([]string(nil), c.Args[2:]...)})
 	return r.val, r.err
+}
+
+func cmdCorotype(in *Interp, c *Call) (string, error) {
+	if len(c.Args) != 2 {
+		return "", wrongArgs("corotype coroName")
+	}
+	cmd, _, ok := in.findCmd(c.Args[1])
+	if !ok || cmd.coro == nil {
+		return "", errorf("can only get coroutine type of a coroutine")
+	}
+	switch {
+	case cmd.coro.running:
+		return "active", nil
+	case cmd.coro.toMode:
+		return "yieldto", nil
+	}
+	return "yield", nil
 }
 
 // tailcallInfo is a command a procedure frame runs, in its caller's place,
@@ -231,4 +303,9 @@ func registerCoro(in *Interp) {
 	in.Register("yield", cmdYield)
 	in.Register("yieldto", cmdYieldto)
 	in.Register("tailcall", cmdTailcall)
+	in.Register("coroinject", cmdCoroinject)
+	in.Register("coroprobe", cmdCoroprobe)
+	in.Register("tcl::unsupported::coroinject", cmdCoroinject)
+	in.Register("tcl::unsupported::coroprobe", cmdCoroprobe)
+	in.Register("tcl::unsupported::corotype", cmdCorotype)
 }
