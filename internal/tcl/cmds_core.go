@@ -93,7 +93,7 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 		inc = n
 	}
 	cur := intNum(0)
-	if s, ok, err := in.readVar(c.Args[1], true); err != nil {
+	if s, ok, err := in.readForUpdate(c.Args[1], true); err != nil {
 		return "", err
 	} else if ok {
 		n, ok := parseNumber(s)
@@ -145,7 +145,7 @@ func cmdAppend(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	cur := ""
-	if s, ok, err := in.readVar(c.Args[1], false); err != nil {
+	if s, ok, err := in.readForUpdate(c.Args[1], false); err != nil {
 		return "", err
 	} else if ok {
 		cur = s

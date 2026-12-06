@@ -115,7 +115,7 @@ func (in *Interp) readVar(full string, fire bool) (val string, exists bool, err 
 		}
 		v, idx, elem = v.linkArr, v.linkKey, true
 	}
-	if fire && v.hasTraces() {
+	if fire && v.hasTraces() && !(elem && !v.isArray) {
 		if err := in.runTraces(v, name, idx, elem, "read", "can't read "+quote(full)); err != nil {
 			return "", false, err
 		}
@@ -296,6 +296,11 @@ func (in *Interp) UnsetVar(full string) error {
 		return nil
 	}
 	if v == nil || (!v.defined && !v.isArray) {
+		if v != nil && !elem && v.hasTraces() {
+			ts := v.traces
+			v.traces = nil
+			in.unsetTraces(&variable{traces: ts}, name, "", false)
+		}
 		return errorf("can't unset %q: no such variable", full)
 	}
 	if v.isConst {
@@ -306,6 +311,10 @@ func (in *Interp) UnsetVar(full string) error {
 			return errorf("can't unset %q: variable isn't array", full)
 		}
 		if _, ok := v.arr[idx]; !ok {
+			if ts := v.elemTraces[idx]; len(ts) > 0 {
+				delete(v.elemTraces, idx)
+				in.unsetTraces(&variable{elemTraces: map[string][]*varTrace{idx: ts}}, name, idx, true)
+			}
 			return errorf("can't unset %q: no such element in array", full)
 		}
 		delete(v.arr, idx)
@@ -539,4 +548,16 @@ func procLabel(p *procDef, c *Call) string {
 		return JoinList([]string{c.Args[0]}) + " lambdaExpr"
 	}
 	return JoinList([]string{c.Args[0]})
+}
+
+// readForUpdate reads a variable the way append, lappend and incr do: an
+// element of a variable that does not exist yet makes it an array first, so
+// read traces on the variable still fire.
+func (in *Interp) readForUpdate(full string, fire bool) (string, bool, error) {
+	if name, _, elem := splitVarName(full); elem {
+		if v := in.lookup(name, false); v != nil && !v.isArray && !v.defined {
+			v.isArray, v.arr = true, map[string]string{}
+		}
+	}
+	return in.readVar(full, fire)
 }

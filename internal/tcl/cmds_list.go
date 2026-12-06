@@ -142,7 +142,7 @@ func cmdLappend(in *Interp, c *Call) (string, error) {
 	var l []string
 	_, exists, _ := in.readVar(c.Args[1], false)
 	{
-		s, _, err := in.readVar(c.Args[1], true)
+		s, _, err := in.readForUpdate(c.Args[1], true)
 		if err != nil && exists {
 			return "", err
 		}

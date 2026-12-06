@@ -232,6 +232,9 @@ func (in *Interp) traceChange(add bool, kind, name string, ops []string, cmd str
 		}
 		list := &v.traces
 		if elem {
+			if add && !v.isArray && !v.defined {
+				v.isArray, v.arr = true, map[string]string{}
+			}
 			if v.elemTraces == nil {
 				v.elemTraces = map[string][]*varTrace{}
 			}
