@@ -669,6 +669,9 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 	if c.Args[2] != "" {
 		nw, _ := in.defineKey(c.Args[2])
 		in.cmds[nw] = cmd
+		if cmd.ensemble != nil {
+			cmd.ensemble.key = nw
+		}
 	}
 	return "", nil
 }

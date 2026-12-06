@@ -341,8 +341,8 @@ func (in *Interp) infoCommands(a []string, procsOnly bool) string {
 	}
 	add(ns, true)
 	if !procsOnly && !specific {
-		for _, p := range ns.path {
-			if pn := in.findNS(p, false); pn != nil {
+		for _, pn := range ns.path {
+			if !pn.dead {
 				add(pn, false)
 			}
 		}

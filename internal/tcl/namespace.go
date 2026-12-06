@@ -1,7 +1,6 @@
 package tcl
 
 import (
-	"sort"
 	"strings"
 )
 
@@ -14,7 +13,9 @@ type namespace struct {
 	children map[string]*namespace
 	vars     map[string]*variable
 	exports  []string
-	path     []string
+	path     []*namespace
+	unknown  []string
+	dead     bool
 }
 
 func newNamespace(name string, parent *namespace) *namespace {
@@ -132,11 +133,12 @@ func (in *Interp) findCmd(name string) (*command, string, bool) {
 		return c, name, true
 	}
 	// Namespaces on the current namespace's path are searched last.
-	for _, p := range in.cur.ns.path {
-		if pn := in.findNS(p, false); pn != nil {
-			if c, ok := in.cmds[pn.prefix()+name]; ok {
-				return c, pn.prefix() + name, true
-			}
+	for _, pn := range in.cur.ns.path {
+		if pn.dead {
+			continue
+		}
+		if c, ok := in.cmds[pn.prefix()+name]; ok {
+			return c, pn.prefix() + name, true
 		}
 	}
 	return nil, name, false
@@ -161,241 +163,6 @@ func (in *Interp) defineKey(name string) (string, *namespace) {
 	return key, base
 }
 
-func cmdNamespace(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 2 {
-		return "", wrongArgs("namespace subcommand ?arg ...?")
-	}
-	sub, a := c.Args[1], c.Args[2:]
-	switch sub {
-	case "eval":
-		if len(a) < 2 {
-			return "", wrongArgs("namespace eval name arg ?arg...?")
-		}
-		ns := in.findNS(a[0], true)
-		return in.evalInNS(ns, c, 3)
-	case "current":
-		return in.cur.ns.name, nil
-	case "parent":
-		ns := in.cur.ns
-		if len(a) > 0 {
-			ns = in.findNS(a[0], false)
-			if ns == nil {
-				return "", errorf("namespace %q not found", a[0])
-			}
-		}
-		if ns.parent == nil {
-			return "", nil
-		}
-		return ns.parent.name, nil
-	case "children":
-		ns := in.cur.ns
-		if len(a) > 0 {
-			ns = in.findNS(a[0], false)
-			if ns == nil {
-				return "", errorf("namespace %q not found", a[0])
-			}
-		}
-		var out []string
-		for _, ch := range ns.children {
-			if len(a) < 2 || globMatch(a[1], ch.name, false) {
-				out = append(out, ch.name)
-			}
-		}
-		sort.Strings(out)
-		return JoinList(out), nil
-	case "exists":
-		if len(a) != 1 {
-			return "", wrongArgs("namespace exists name")
-		}
-		return boolStr(in.findNS(a[0], false) != nil), nil
-	case "delete":
-		for _, n := range a {
-			ns := in.findNS(n, false)
-			if ns == nil {
-				return "", errorf("unknown namespace %q in namespace delete command", n)
-			}
-			in.deleteNS(ns)
-		}
-		return "", nil
-	case "qualifiers":
-		if len(a) != 1 {
-			return "", wrongArgs("namespace qualifiers string")
-		}
-		q, _, _ := splitQualified(a[0])
-		return q, nil
-	case "tail":
-		if len(a) != 1 {
-			return "", wrongArgs("namespace tail string")
-		}
-		_, t, _ := splitQualified(a[0])
-		return t, nil
-	case "which":
-		return in.nsWhich(a)
-	case "origin":
-		if len(a) != 1 {
-			return "", wrongArgs("namespace origin name")
-		}
-		cmd, key, ok := in.findCmd(a[0])
-		if !ok {
-			return "", errorf("invalid command name %q", a[0])
-		}
-		if cmd.origin != "" {
-			return "::" + cmd.origin, nil
-		}
-		return "::" + key, nil
-	case "export":
-		clear := false
-		if len(a) > 0 && a[0] == "-clear" {
-			clear, a = true, a[1:]
-		}
-		if clear {
-			in.cur.ns.exports = nil
-		}
-		in.cur.ns.exports = append(in.cur.ns.exports, a...)
-		return "", nil
-	case "import":
-		return in.nsImport(a)
-	case "forget":
-		return "", nil
-	case "path":
-		if len(a) == 0 {
-			return JoinList(in.cur.ns.path), nil
-		}
-		l, err := SplitList(a[0])
-		if err != nil {
-			return "", err
-		}
-		in.cur.ns.path = l
-		return "", nil
-	case "code":
-		if len(a) != 1 {
-			return "", wrongArgs("namespace code arg")
-		}
-		return "::namespace inscope " + in.cur.ns.name + " " + QuoteElement(a[0], false), nil
-	case "inscope":
-		if len(a) < 2 {
-			return "", wrongArgs("namespace inscope name arg ?arg...?")
-		}
-		ns := in.findNS(a[0], false)
-		if ns == nil {
-			return "", errorf("namespace %q not found", a[0])
-		}
-		cmd := JoinList(a[1:])
-		return in.runInNS(ns, cmd)
-	case "upvar":
-		if len(a) < 3 || len(a)%2 == 0 {
-			return "", wrongArgs("namespace upvar ns ?otherVar myVar ...?")
-		}
-		ns := in.findNS(a[0], true)
-		for i := 1; i+1 < len(a); i += 2 {
-			v := ns.vars[a[i]]
-			if v == nil {
-				v = &variable{}
-				ns.vars[a[i]] = v
-			}
-			in.cur.vars[a[i+1]] = v
-		}
-		return "", nil
-	}
-	return "", errorf("unknown or ambiguous subcommand %q: must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", sub)
-}
-
-func (in *Interp) nsWhich(a []string) (string, error) {
-	kind := "-command"
-	if len(a) > 0 && strings.HasPrefix(a[0], "-") {
-		kind, a = a[0], a[1:]
-	}
-	if len(a) != 1 {
-		return "", wrongArgs("namespace which ?-command? ?-variable? name")
-	}
-	if kind == "-variable" {
-		m, tail := in.resolveVar(a[0], false)
-		if m == nil || m[tail] == nil {
-			return "", nil
-		}
-		qual, _, q := splitQualified(a[0])
-		if q && qual != "" {
-			ns := in.findNS(qual, false)
-			return strings.TrimSuffix(ns.name, "::") + "::" + tail, nil
-		}
-		return strings.TrimSuffix(in.cur.ns.name, "::") + "::" + tail, nil
-	}
-	cmd, key, ok := in.findCmd(a[0])
-	if !ok {
-		return "", nil
-	}
-	if cmd.origin != "" {
-		return "::" + cmd.origin, nil
-	}
-	return "::" + key, nil
-}
-
-func (in *Interp) deleteNS(ns *namespace) {
-	if ns.parent == nil {
-		return
-	}
-	prefix := ns.prefix()
-	for k := range in.cmds {
-		if strings.HasPrefix(k, prefix) {
-			delete(in.cmds, k)
-		}
-	}
-	segs := nsSegments(ns.name)
-	delete(ns.parent.children, segs[len(segs)-1])
-}
-
-func (in *Interp) nsImport(a []string) (string, error) {
-	force := false
-	if len(a) > 0 && a[0] == "-force" {
-		force, a = true, a[1:]
-	}
-	for _, pat := range a {
-		qual, tail, q := splitQualified(pat)
-		if !q {
-			return "", errorf("empty import pattern")
-		}
-		var src *namespace
-		if qual == "" {
-			src = in.globalNS
-		} else {
-			src = in.findNS(qual, false)
-		}
-		if src == nil {
-			continue
-		}
-		for key, cmd := range in.cmds {
-			p := src.prefix()
-			if !strings.HasPrefix(key, p) || strings.Contains(key[len(p):], "::") {
-				continue
-			}
-			name := key[len(p):]
-			if !globMatch(tail, name, false) || !exported(src, name) {
-				continue
-			}
-			dst := in.cur.ns.prefix() + name
-			cp := *cmd
-			cp.origin = key
-			if cmd.origin != "" {
-				cp.origin = cmd.origin
-			}
-			if old, exists := in.cmds[dst]; exists && !force && old.origin != cp.origin {
-				return "", errorf("can't import command %q: already exists", name)
-			}
-			in.cmds[dst] = &cp
-		}
-	}
-	return "", nil
-}
-
-func exported(ns *namespace, name string) bool {
-	for _, p := range ns.exports {
-		if globMatch(p, name, false) {
-			return true
-		}
-	}
-	return false
-}
-
 // evalInNS runs the script made from argument i onward of c with ns as the
 // current namespace, in a frame whose variables are the namespace's.
 func (in *Interp) evalInNS(ns *namespace, c *Call, i int) (string, error) {
@@ -414,14 +181,6 @@ func (in *Interp) evalInNS(ns *namespace, c *Call, i int) (string, error) {
 		addContext(err, "in namespace eval %q script line %d", ns.name, e.Line)
 	}
 	return r, err
-}
-
-func (in *Interp) runInNS(ns *namespace, script string) (string, error) {
-	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true}
-	saved := in.cur
-	in.cur = f
-	defer func() { in.cur = saved }()
-	return in.Eval(script)
 }
 
 // cmdVariable implements "variable name ?value? ...".

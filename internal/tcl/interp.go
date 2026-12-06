@@ -134,8 +134,6 @@ type command struct {
 
 type aliasDef struct{}
 
-type ensembleDef struct{}
-
 type procDef struct {
 	name   string
 	params []param
@@ -575,12 +573,22 @@ func (in *Interp) invoke(c *Call) (string, error) {
 	name := c.Args[0]
 	cmd, _, ok := in.findCmd(name)
 	if !ok {
-		if u, ok := in.cmds["unknown"]; ok {
-			c = &Call{Args: append([]string{"unknown"}, c.Args...), Cmd: c.Cmd, Pos: c.Pos, expanded: true}
-			cmd = u
-		} else {
-			return "", errorf("invalid command name %q", name)
+		h := in.cur.ns.unknown
+		if h == nil {
+			h = in.globalNS.unknown
 		}
+		if h == nil {
+			h = []string{"::unknown"}
+		}
+		words := append(append([]string{}, h...), c.Args...)
+		u, _, found := in.findCmd(words[0])
+		if !found {
+			e := errorf("invalid command name %q", name)
+			e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
+			return "", e
+		}
+		c = &Call{Args: words, Cmd: c.Cmd, Pos: c.Pos, expanded: true}
+		cmd = u
 	}
 	if in.Trace != nil {
 		in.Trace(c)
