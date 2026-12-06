@@ -35,7 +35,7 @@ func TestListQuotingAgainstTclsh(t *testing.T) {
 	if err := os.WriteFile(path, []byte(script.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("tclsh", path).CombinedOutput()
+	out, err := exec.Command(tclshPath(), path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("tclsh: %v\n%s", err, out)
 	}

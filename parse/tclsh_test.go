@@ -29,7 +29,7 @@ func tclWords(t *testing.T, src string) (words []string, ok bool) {
 	if err := os.WriteFile(path, []byte(showProc+"foo "+src+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("tclsh", path).Output()
+	out, err := exec.Command(tclshPath(), path).Output()
 	if err != nil {
 		return nil, false
 	}
@@ -113,18 +113,25 @@ func TestAgainstTclshRandom(t *testing.T) {
 	}
 }
 
-// requireTclsh skips the test unless tclsh is Tcl 9.1, the version the
-// differential tests were written against. Other versions differ in commands
-// (lseq, const, mathfuncs) and messages, so comparing with them is noise.
+// requireTclsh skips the test unless tclsh is Tcl 8.6, the version tickle
+// follows. Other versions differ in commands and messages, so comparing with
+// them is noise. TICKLE_TCLSH names the binary to use instead of "tclsh".
 func requireTclsh(t testing.TB) {
 	t.Helper()
-	cmd := exec.Command("tclsh")
+	cmd := exec.Command(tclshPath())
 	cmd.Stdin = strings.NewReader("puts [info patchlevel]")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Skip("tclsh not installed")
 	}
-	if v := strings.TrimSpace(string(out)); !strings.HasPrefix(v, "9.1.") {
-		t.Skipf("tclsh is %s, tests need 9.1", v)
+	if v := strings.TrimSpace(string(out)); !strings.HasPrefix(v, "8.6.") {
+		t.Skipf("tclsh is %s, tests need 8.6", v)
 	}
+}
+
+func tclshPath() string {
+	if p := os.Getenv("TICKLE_TCLSH"); p != "" {
+		return p
+	}
+	return "tclsh"
 }

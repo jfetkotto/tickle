@@ -12,11 +12,6 @@
 #              package, which has no counterpart here.
 #   sandbox    Needs a facility the sandbox forbids (exec, files outside the
 #              in-memory store, sockets).
-lrange-4.1 valuerep
-lrange-4.2 valuerep
-lrange-4.3 valuerep
-lrange-4.4 valuerep
-string-4.16 valuerep
 expr-52.1 valuerep
 format-20.1 valuerep
 uplevel-8.0 valuerep
@@ -24,10 +19,6 @@ namespace-55.2 bytecode
 subst-5.8 sandbox
 subst-5.9 sandbox
 subst-5.10 sandbox
-lindex-19.4 testcmd
-lindex-19.5 testcmd
-lindex-19.6 testcmd
-lindex-19.7 testcmd
 proc-4.1 testcmd
 proc-4.2 testcmd
 proc-4.3 testcmd
@@ -40,28 +31,16 @@ proc-old-7.11 sandbox
 proc-old-7.12 sandbox
 proc-old-7.13 sandbox
 proc-old-7.14 sandbox
-var-26.7 sandbox
-var-27.7 sandbox
 info-22.8 testcmd
 info-37.0 testcmd
 info-30.18 valuerep
-lseq-3.8 valuerep
-lseq-3.9 valuerep
-lseq-3.10 valuerep
-lseq-3.11 valuerep
-lseq-3.12 valuerep
-lseq-3.13 valuerep
-lseq-3.14 valuerep
-lseq-3.15 valuerep
-lseq-3.26 valuerep
-lseq-3.27 valuerep
-lseq-3.30 valuerep
-lseq-3.32 valuerep
-lseq-3.33 valuerep
-lseq-4.4 valuerep
-lseq-4.11 valuerep
-lseq-4.12 valuerep
-lseq-4.13 valuerep
-lseq-4.17 valuerep
-lseq-4.18 valuerep
-lseq-4.19 sandbox
+
+# Tcl 8.6 counts a character outside the Basic Multilingual Plane as two
+# (surrogate) characters; strings here hold whole code points.
+#   utf16      Depends on that two-character behaviour.
+string-21.23 utf16
+string-21.25 utf16
+string-24.16 utf16
+string-24.17 utf16
+string-24.18 utf16
+string-24.19 utf16

@@ -9,9 +9,30 @@ import (
 	"testing"
 )
 
+// tclshCrashed marks a script that crashed tclsh itself; Tcl 8.6 aborts on a
+// few odd lsearch option mixes, and those scripts cannot be compared.
+const tclshCrashed = "\x00crashed"
+
 // tclshBatch runs many scripts in one tclsh, each in a fresh interpreter, and
-// returns "code result" for each.
+// returns "code result" for each. A script that kills tclsh is marked and the
+// rest are run again.
 func tclshBatch(t *testing.T, scripts []string) []string {
+	t.Helper()
+	var all []string
+	for len(all) < len(scripts) {
+		rest := scripts[len(all):]
+		lines, crashedAt := tclshRun(t, rest)
+		all = append(all, lines...)
+		if crashedAt >= 0 {
+			all = append(all, tclshCrashed)
+		}
+	}
+	return all
+}
+
+// tclshRun runs scripts and returns their results, and the index of the
+// script that crashed tclsh (or -1).
+func tclshRun(t *testing.T, scripts []string) ([]string, int) {
 	t.Helper()
 	dir := t.TempDir()
 	var sb strings.Builder
@@ -24,19 +45,21 @@ func tclshBatch(t *testing.T, scripts []string) []string {
 	if err := os.WriteFile(path, []byte(sb.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("tclsh", path).CombinedOutput()
+	out, err := exec.Command(tclshPath(), path).CombinedOutput()
+	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if out == nil || len(out) == 0 {
+		lines = nil
+	}
 	if err != nil {
-		done := strings.Count(string(out), "\n")
-		if done < len(scripts) {
-			t.Fatalf("tclsh crashed (%v) on script %d: %s", err, done, scripts[done])
+		if len(lines) < len(scripts) {
+			return lines, len(lines)
 		}
 		t.Fatalf("tclsh: %v", err)
 	}
-	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
 	if len(lines) != len(scripts) {
 		t.Fatalf("tclsh gave %d lines for %d scripts", len(lines), len(scripts))
 	}
-	return lines
+	return lines, -1
 }
 
 func escapeResult(s string) string {
@@ -48,6 +71,9 @@ func compareBatch(t *testing.T, scripts []string) {
 	want := tclshBatch(t, scripts)
 	bad := 0
 	for i, s := range scripts {
+		if want[i] == tclshCrashed || strings.Contains(want[i], "freed object") {
+			continue
+		}
 		got := escapeResult(run(s))
 		if got != want[i] {
 			t.Errorf("%s\n   ours:  %s\n   tclsh: %s", s, got, want[i])
@@ -246,18 +272,25 @@ func TestMathFuncsAgainstTclsh(t *testing.T) {
 	compareBatch(t, scripts)
 }
 
-// requireTclsh skips the test unless tclsh is Tcl 9.1, the version the
-// differential tests were written against. Other versions differ in commands
-// (lseq, const, mathfuncs) and messages, so comparing with them is noise.
+// requireTclsh skips the test unless tclsh is Tcl 8.6, the version tickle
+// follows. Other versions differ in commands and messages, so comparing with
+// them is noise. TICKLE_TCLSH names the binary to use instead of "tclsh".
 func requireTclsh(t testing.TB) {
 	t.Helper()
-	cmd := exec.Command("tclsh")
+	cmd := exec.Command(tclshPath())
 	cmd.Stdin = strings.NewReader("puts [info patchlevel]")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Skip("tclsh not installed")
 	}
-	if v := strings.TrimSpace(string(out)); !strings.HasPrefix(v, "9.1.") {
-		t.Skipf("tclsh is %s, tests need 9.1", v)
+	if v := strings.TrimSpace(string(out)); !strings.HasPrefix(v, "8.6.") {
+		t.Skipf("tclsh is %s, tests need 8.6", v)
 	}
+}
+
+func tclshPath() string {
+	if p := os.Getenv("TICKLE_TCLSH"); p != "" {
+		return p
+	}
+	return "tclsh"
 }

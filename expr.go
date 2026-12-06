@@ -77,7 +77,7 @@ func exprErr(text, msg string, pos int) error {
 
 func barewordErr(text, word string) error {
 	hint := ""
-	if invalidOctal(word) {
+	if len(word) > 1 && word[1] >= '0' && word[1] <= '9' && invalidOctal(word) {
 		hint = " (invalid octal number?)"
 	}
 	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...%s", word, text, word, word, word, hint)
@@ -1142,8 +1142,7 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	if fn.rand && name == "srand" {
 		n, ok := args[0].tryNumber()
 		if !ok || !n.isInt() {
-			e := errorf("")
-			return val{}, e
+			return val{}, expectedInt(args[0].String())
 		}
 		seed := new(big.Int).And(n.big(), big.NewInt(0x7fffffff)).Int64()
 		if seed == 0 || seed == 0x7fffffff {
@@ -1266,7 +1265,7 @@ func toInt(a []num) (val, error) {
 var floatArgFuncs = map[string]bool{
 	"double": true, "ceil": true, "floor": true, "sqrt": true, "sin": true, "cos": true, "tan": true,
 	"asin": true, "acos": true, "atan": true, "sinh": true, "cosh": true, "tanh": true, "exp": true,
-	"log": true, "log10": true, "hypot": true, "atan2": true, "pow": true, "fmod": true,
+	"log": true, "log10": true, "hypot": true, "atan2": true, "pow": true, "fmod": true, "max": true, "min": true,
 }
 
 var mathFuncs map[string]mathFunc

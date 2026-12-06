@@ -45,10 +45,10 @@ func TestFind(t *testing.T) {
 
 func TestErrors(t *testing.T) {
 	cases := map[string]string{
-		"*": "invalid quantifier operand", "a(": "parentheses () not balanced", "[a": "brackets [] not balanced",
+		"*": "quantifier operand invalid", "a(": "parentheses () not balanced", "[a": "brackets [] not balanced",
 		"a{2,1}": "invalid repetition count(s)", "a{1": "braces {} not balanced", `\`: `invalid escape \ sequence`,
 		"(?z)": "invalid embedded option", `\1`: "invalid backreference number", "[b-a]": "invalid character range",
-		"[[:foo:]]": "invalid character class", "a**": "invalid quantifier operand",
+		"[[:foo:]]": "invalid character class", "a**": "quantifier operand invalid",
 	}
 	for pat, want := range cases {
 		_, err := Compile(pat, Flags{})

@@ -186,7 +186,7 @@ func tclsh(t *testing.T, script string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "tclsh", path, script).CombinedOutput()
+	out, err := exec.CommandContext(ctx, tclshPath(), path, script).CombinedOutput()
 	if err != nil {
 		return "tclsh failed: " + string(out)
 	}
