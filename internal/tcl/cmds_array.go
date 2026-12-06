@@ -1,6 +1,7 @@
 package tcl
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -105,7 +106,40 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		n := len(v.arr)
-		return strconv.Itoa(n) + " entries in table, " + strconv.Itoa(4) + " buckets\nnumber of buckets with 0 entries: 0\n", nil
+		nb := 4
+		for n >= 3*nb {
+			nb *= 4
+		}
+		counts := make([]int, nb)
+		for k := range v.arr {
+			var h uint32
+			for i := 0; i < len(k); i++ {
+				h += (h << 3) + uint32(k[i])
+			}
+			counts[int(h)&(nb-1)]++
+		}
+		hist := make([]int, 11)
+		search := 0
+		for _, c := range counts {
+			if c > 10 {
+				hist[10]++
+			} else {
+				hist[c]++
+			}
+			search += c * (c + 1) / 2
+		}
+		var sb strings.Builder
+		fmt.Fprintf(&sb, "%d entries in table, %d buckets\n", n, nb)
+		for i := 0; i < 10; i++ {
+			fmt.Fprintf(&sb, "number of buckets with %d entries: %d\n", i, hist[i])
+		}
+		fmt.Fprintf(&sb, "number of buckets with 10 or more entries: %d\n", hist[10])
+		avg := 0.0
+		if n > 0 {
+			avg = float64(search) / float64(n)
+		}
+		fmt.Fprintf(&sb, "average search distance for entry: %.1f", avg)
+		return sb.String(), nil
 	case "names":
 		if len(a) < 1 || len(a) > 3 {
 			return "", use("arrayName ?mode? ?pattern?")
