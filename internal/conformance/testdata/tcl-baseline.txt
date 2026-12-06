@@ -29,9 +29,9 @@ lrepeat.test 4
 lreplace.test 3579
 lsearch.test 163
 lset.test 3
-namespace.test 265
+namespace.test 267
 parse.test 73
-proc-old.test 61
+proc-old.test 63
 proc.test 22
 regexp.test 217
 scan.test 126

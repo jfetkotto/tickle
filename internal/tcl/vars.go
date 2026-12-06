@@ -282,11 +282,11 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 		case pr.hasDef:
 			f.vars[pr.name] = &variable{val: pr.def, defined: true, home: f}
 		default:
-			return "", errorf("wrong # args: should be %q", p.usage())
+			return "", wrongArgs(p.usage(procLabel(p, c)))
 		}
 	}
 	if len(args) > len(p.params) && !(len(p.params) > 0 && p.params[len(p.params)-1].name == "args") {
-		return "", errorf("wrong # args: should be %q", p.usage())
+		return "", wrongArgs(p.usage(procLabel(p, c)))
 	}
 	saved := in.cur
 	in.cur = f
@@ -335,10 +335,12 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 	return r, err
 }
 
-func (p *procDef) usage() string {
-	parts := []string{p.name}
-	for _, pr := range p.params {
-		if pr.hasDef {
+func (p *procDef) usage(name string) string {
+	parts := []string{name}
+	for i, pr := range p.params {
+		if i == len(p.params)-1 && pr.name == "args" && !pr.hasDef {
+			parts = append(parts, "?arg ...?")
+		} else if pr.hasDef {
 			parts = append(parts, "?"+pr.name+"?")
 		} else {
 			parts = append(parts, pr.name)
@@ -363,4 +365,13 @@ func (in *Interp) parseBodyAt(p *procDef) (s *scriptT, err error) {
 	}
 	in.procScripts[p] = cs
 	return cs, nil
+}
+
+// procLabel is the name a procedure's usage message starts with: the words
+// it was invoked by, and for a lambda the apply command with its argument.
+func procLabel(p *procDef, c *Call) string {
+	if p.name == "apply lambdaExpr" {
+		return c.Args[0] + " lambdaExpr"
+	}
+	return c.Args[0]
 }
