@@ -79,7 +79,10 @@ type ooDef struct {
 	obj    *ooObject
 	cls    *ooClass // nil for objdefine
 	object bool
+	prefix string // the command words an error message starts with
 }
+
+func (d *ooDef) wrong(usage string) error { return wrongArgs(d.prefix + usage) }
 
 func (in *Interp) ooState() *ooState { return in.oo }
 

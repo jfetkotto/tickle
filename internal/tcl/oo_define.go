@@ -49,6 +49,9 @@ func (in *Interp) ooDefineEntry(obj bool, c *Call) (string, error) {
 		return "", err
 	}
 	d := &ooDef{obj: o, object: obj}
+	if len(c.Args) > 3 {
+		d.prefix = cmd + " " + c.Args[1] + " "
+	}
 	if !obj {
 		if o.cls == nil {
 			return "", ooErr("TCL LOOKUP CLASS "+c.Args[1], "%s does not refer to a class", c.Args[1])
@@ -121,7 +124,7 @@ func (in *Interp) registerOODefine() {
 		})
 		reg(ns, "forward", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			if len(c.Args) < 3 {
-				return "", wrongArgs("forward name cmdName ?arg ...?")
+				return "", d.wrong("forward name cmdName ?arg ...?")
 			}
 			in.ooAddMethod(d, &ooMethod{name: c.Args[1], forward: append([]string(nil), c.Args[2:]...), public: ooVisibleByName(c.Args[1]), kind: "forward"})
 			return "", nil
@@ -134,7 +137,7 @@ func (in *Interp) registerOODefine() {
 		})
 		reg(ns, "renamemethod", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			if len(c.Args) != 3 {
-				return "", wrongArgs("renamemethod fromName toName")
+				return "", d.wrong("renamemethod fromName toName")
 			}
 			ms := in.ooMethods(d)
 			m := ms[c.Args[1]]
@@ -199,7 +202,7 @@ func (in *Interp) registerOODefine() {
 	// Class definition only.
 	reg(st.defNS, "constructor", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) != 3 {
-			return "", wrongArgs("constructor arguments body")
+			return "", d.wrong("constructor arguments body")
 		}
 		p, err := in.newMethodProc("<constructor>", c.Args[1], c.Args[2], c, 2, 0)
 		if err != nil {
@@ -210,7 +213,7 @@ func (in *Interp) registerOODefine() {
 	})
 	reg(st.defNS, "destructor", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) != 2 {
-			return "", wrongArgs("destructor body")
+			return "", d.wrong("destructor body")
 		}
 		p, err := in.newMethodProc("<destructor>", "", c.Args[1], c, 1, 0)
 		if err != nil {
@@ -247,7 +250,7 @@ func (in *Interp) registerOODefine() {
 	})
 	reg(st.defNS, "initialise", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) != 2 {
-			return "", wrongArgs("initialise script")
+			return "", d.wrong("initialise script")
 		}
 		f := &frame{vars: d.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: d.obj.ns, nsFrame: true}
 		saved := in.cur
@@ -259,7 +262,7 @@ func (in *Interp) registerOODefine() {
 	reg(st.defNS, "definitionnamespace", false, func(in *Interp, d *ooDef, c *Call) (string, error) { return "", nil })
 	reg(st.defNS, "classmethod", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) < 3 || len(c.Args) > 4 {
-			return "", wrongArgs("classmethod name ?args body?")
+			return "", d.wrong("classmethod name ?args body?")
 		}
 		return in.ooDefMethod(&ooDef{obj: d.obj, object: true}, c, false)
 	})
@@ -279,7 +282,7 @@ func (in *Interp) registerOODefine() {
 	reg(st.objNS, "self", true, func(in *Interp, d *ooDef, c *Call) (string, error) { return "", nil })
 	reg(st.objNS, "class", true, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) != 2 {
-			return "", wrongArgs("class className")
+			return "", d.wrong("class className")
 		}
 		cl, err := in.ooFindClass(c.Args[1])
 		if err != nil {
@@ -311,16 +314,33 @@ func (in *Interp) ooAddMethod(d *ooDef, m *ooMethod) {
 }
 
 func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
-	// c.Args is: method name args body (an optional -export flag is not used).
+	// c.Args is: method name ?flag? args body.
 	a := c.Args[1:]
-	if len(a) != 3 {
-		return "", wrongArgs("method name args body")
+	if len(a) != 3 && len(a) != 4 {
+		return "", d.wrong("method name ?option? args body")
 	}
-	p, err := in.newMethodProc(a[0], a[1], a[2], c, 3, 1)
+	pub, priv := ooVisibleByName(a[0]), private
+	argIdx := 1
+	if len(a) == 4 {
+		switch a[1] {
+		case "-export":
+			pub, priv = true, false
+		case "-unexport":
+			pub, priv = false, false
+		case "-private":
+			pub, priv = false, true
+		default:
+			return "", ooErr("TCL LOOKUP INDEX flag", "bad export flag %q: must be -export, -private, or -unexport", a[1])
+		}
+		argIdx = 2
+	} else if priv {
+		pub = false
+	}
+	p, err := in.newMethodProc(a[0], a[argIdx], a[argIdx+1], c, argIdx+3, 1)
 	if err != nil {
 		return "", err
 	}
-	in.ooAddMethod(d, &ooMethod{name: a[0], proc: p, public: ooVisibleByName(a[0]) && !private, private: private, kind: "method"})
+	in.ooAddMethod(d, &ooMethod{name: a[0], proc: p, public: pub && !priv, private: priv, kind: "method"})
 	return "", nil
 }
 

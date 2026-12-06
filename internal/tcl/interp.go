@@ -805,6 +805,20 @@ func (in *Interp) invoke(c *Call) (string, error) {
 		in.forceCmd = nil
 		cmd, ok = fc, true
 	}
+	if !ok && in.oo != nil && (in.cur.ns == in.oo.defNS || in.cur.ns == in.oo.objNS) {
+		// Definition commands may be abbreviated to a unique prefix.
+		pre := in.cur.ns.prefix() + name
+		var hit *command
+		n := 0
+		for k, v := range in.cmds {
+			if strings.HasPrefix(k, pre) && !strings.Contains(k[len(in.cur.ns.prefix()):], "::") {
+				hit, n = v, n+1
+			}
+		}
+		if n == 1 {
+			cmd, ok = hit, true
+		}
+	}
 	if !ok && in.cur.ns.dead && !strings.HasPrefix(name, "::") {
 		e := errorf("namespace %q not found", in.cur.ns.name)
 		e.ErrorCode = "TCL LOOKUP NAMESPACE " + in.cur.ns.name

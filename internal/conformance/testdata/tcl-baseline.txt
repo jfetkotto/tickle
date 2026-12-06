@@ -36,7 +36,7 @@ mathfunc.test 98
 mathop.test 385
 namespace-old.test 126
 namespace.test 315
-oo.test 144
+oo.test 152
 ooNext2.test 19
 parse.test 90
 proc-old.test 70
