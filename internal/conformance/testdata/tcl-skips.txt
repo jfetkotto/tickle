@@ -7,6 +7,8 @@
 #              string rep). Every value here is a string.
 #   bytecode   Checks compiled bytecode (disassembly), which this tree-walking
 #              interpreter does not have.
+#   testcmd    Needs a C-level test command from the Tcl test build (testobj,
+#              procbodytest, ...), which has no counterpart here.
 #   sandbox    Needs a facility the sandbox forbids (exec, files outside the
 #              in-memory store, sockets).
 lrange-4.1 valuerep
@@ -21,3 +23,21 @@ namespace-55.2 bytecode
 subst-5.8 sandbox
 subst-5.9 sandbox
 subst-5.10 sandbox
+lindex-19.4 testcmd
+lindex-19.5 testcmd
+lindex-19.6 testcmd
+lindex-19.7 testcmd
+proc-4.1 testcmd
+proc-4.2 testcmd
+proc-4.3 testcmd
+proc-4.4 testcmd
+proc-4.5 testcmd
+proc-4.6 testcmd
+proc-4.7 testcmd
+proc-4.9 testcmd
+proc-old-7.11 sandbox
+proc-old-7.12 sandbox
+proc-old-7.13 sandbox
+proc-old-7.14 sandbox
+var-26.7 sandbox
+var-27.7 sandbox

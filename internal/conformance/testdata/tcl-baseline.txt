@@ -19,7 +19,7 @@ if.test 73
 incr.test 69
 info.test 260
 join.test 9
-lindex.test 46
+lindex.test 47
 linsert.test 28
 list.test 78
 llength.test 6
@@ -31,11 +31,11 @@ lsearch.test 163
 lset.test 3
 namespace.test 284
 parse.test 87
-proc-old.test 69
-proc.test 27
+proc-old.test 70
+proc.test 29
 regexp.test 217
 scan.test 184
-set-old.test 147
+set-old.test 150
 set.test 63
 split.test 18
 string.test 684

@@ -241,6 +241,10 @@ func (in *Interp) traceChange(add bool, kind, name string, ops []string, cmd str
 		}
 		opstr := canonOps(ops, traceOps)
 		if add {
+			if elem && len(*list) == 0 {
+				// A new element trace makes the array change shape.
+				v.searches = nil
+			}
 			*list = append([]*varTrace{{ops: opstr, cmd: cmd}}, *list...)
 			return nil
 		}

@@ -113,7 +113,7 @@ func cmdLindex(in *Interp, c *Call) (string, error) {
 			idxs = l
 		}
 	}
-	for _, ix := range idxs {
+	for k, ix := range idxs {
 		l, err := SplitList(cur)
 		if err != nil {
 			return "", err
@@ -123,6 +123,11 @@ func cmdLindex(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		if i < 0 || i >= len(l) {
+			for _, rest := range idxs[k+1:] {
+				if _, err := parseIndex(rest, 0); err != nil {
+					return "", err
+				}
+			}
 			return "", nil
 		}
 		cur = l[i]

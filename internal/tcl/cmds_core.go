@@ -66,19 +66,12 @@ func cmdSet(in *Interp, c *Call) (string, error) {
 func cmdUnset(in *Interp, c *Call) (string, error) {
 	args := c.Args[1:]
 	complain := true
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		switch args[0] {
-		case "-nocomplain":
-			complain = false
-		case "--":
-			args = args[1:]
-			goto done
-		default:
-			goto done
-		}
+	if len(args) > 0 && args[0] == "-nocomplain" {
+		complain, args = false, args[1:]
+	}
+	if len(args) > 0 && args[0] == "--" {
 		args = args[1:]
 	}
-done:
 	for _, name := range args {
 		if err := in.UnsetVar(name); err != nil && complain {
 			return "", err
@@ -543,6 +536,15 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if qual, _, q := splitQualified(strings.TrimLeft(c.Args[1], ":")); q && qual != "" {
+		base := in.cur.ns
+		if strings.HasPrefix(c.Args[1], "::") {
+			base = in.globalNS
+		}
+		if base.walk(nsSegments(qual), false) == nil {
+			return "", errorf("can't create procedure %q: unknown namespace", c.Args[1])
+		}
+	}
 	key, ns := in.defineKey(c.Args[1])
 	p := &procDef{name: key, ns: ns, body: c.Args[3], file: in.file}
 	if w := c.Word(3); w != nil && w.InnerPos.Line >= 0 {
@@ -574,6 +576,9 @@ func cmdGlobal(in *Interp, c *Call) (string, error) {
 	for _, n := range c.Args[1:] {
 		_, tail, _ := splitQualified(n)
 		v := in.globalNS.lookupOrCreate(strings.TrimPrefix(n, "::"))
+		if ex := in.cur.vars[tail]; ex != nil && ex != v && (ex.defined || ex.isArray) && !in.cur.links[tail] {
+			return "", errorf("variable %q already exists", tail)
+		}
 		in.cur.vars[tail] = v
 		in.cur.markLink(tail)
 	}
@@ -833,7 +838,12 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 			cmd.onDelete()
 		}
 	} else {
-		nw, _ := in.defineKey(c.Args[2])
+		nw, nns := in.defineKey(c.Args[2])
+		if cmd.proc != nil && cmd.proc.ns != nns {
+			p := *cmd.proc
+			p.ns = nns
+			cmd.proc = &p
+		}
 		in.cmds[nw] = cmd
 		in.fireCommandTraces(cmd, old, nw, "rename")
 		if cmd.ensemble != nil {

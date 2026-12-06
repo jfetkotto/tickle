@@ -190,7 +190,15 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 		}
 		name, _, elem := splitVarName(a[0])
 		if elem {
+			if qual, _, q := splitQualified(name); q && qual != "" && in.findNS(qual, false) == nil {
+				return "", errorf("can't set %q: parent namespace doesn't exist", a[0])
+			}
 			return "", errorf("can't set %q: variable isn't array", a[0])
+		}
+		if lv := in.lookup(name, false); lv != nil && lv.linkArr != nil {
+			e := errorf("can't array set %q: variable isn't array", a[0])
+			e.ErrorCode = "TCL WRITE ARRAY"
+			return "", e
 		}
 		l, err := SplitList(a[1])
 		if err != nil {
