@@ -676,7 +676,7 @@ func (in *Interp) registerOOHelpers() {
 		if err != nil {
 			return "", err
 		}
-		if cc.idx+1 >= len(cc.chain) {
+		if cc.idx+1 >= len(cc.chain) || (cc.obj.dead && cc.name != "<destructor>") {
 			what := "method"
 			switch cc.name {
 			case "<constructor>":
