@@ -1,4 +1,4 @@
-// Package diag is the one diagnostic type every stage of upfparse reports
+// Package diag is the one diagnostic type every stage of tickle reports
 // through: the Tcl parser, the interpreter, the UPF command layer, the design
 // queries and the linter. A host converts a Diagnostic once instead of one
 // per stage.

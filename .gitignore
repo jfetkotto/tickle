@@ -1,6 +1,7 @@
 *.test
+!internal/conformance/testdata/tcl/*.test
 *.out
-/upfparse
+/tickle
 .DS_Store
 go.work
 go.work.sum

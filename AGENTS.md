@@ -5,16 +5,16 @@ repository. The long-term direction is tracked in
 [docs/roadmap.md](docs/roadmap.md): read it at the start of every session,
 take the next unchecked item, and tick it off when it merges.
 
-upfparse is a standalone library for IEEE 1801 (UPF) power intent: a Tcl
-parser and interpreter, a UPF command layer, a power-intent model, queries
-against a host-supplied design, and a linter. It must never depend on any
-particular host tool (sprout, sigils, svparse). Hosts adapt to the
-interfaces in `upf/query`, not the other way round.
+tickle is a standalone, sandboxed Tcl library for Go: a parser with
+positions and error recovery, an interpreter (including namespaces, traces,
+coroutines, TclOO, and its own regular expression engine) and a conformance
+harness that runs Tcl's own test files. It must never depend on a host tool
+or on any UPF or SystemVerilog code. Hosts such as upfparse register their own
+commands through the public API.
 
-Public API is `diag`, `upf`, `upf/model`, `upf/query`, `lint` and
-`cmd/upfparse`. Everything else (the Tcl parser and interpreter, helpers)
-lives under `internal/` and is promoted only when a host needs it, since a
-public package cannot be taken back.
+Public API is the root package `tickle` (the interpreter), `parse` and `diag`.
+Everything else lives under `internal/` and is promoted only when a host needs
+it, since a public package cannot be taken back.
 
 ## Git commits
 
@@ -44,8 +44,7 @@ Never use the em-dash character in any output: prose, docs, commit messages,
 code comments, all of it. Use a comma, colon, parentheses, or split into two
 sentences instead. Use UK spelling (colour, behaviour, initialise).
 
-Doc comments explain why, not just what, and cite the IEEE 1801 clause or the
-Tcl(n) rule a construct comes from. Do not cite a clause number you have not
+Doc comments explain why, not just what, and cite the Tcl(n) rule or man page a construct comes from. Do not cite a rule number you have not
 confirmed; name the command instead. Fixtures use generic names.
 
 ## Invariants (never regress these)

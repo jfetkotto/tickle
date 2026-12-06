@@ -1,4 +1,4 @@
-// Package utf16 counts UTF-16 code units, the column unit upfparse reports
+// Package utf16 counts UTF-16 code units, the column unit tickle reports
 // positions in so they can go straight to a language server.
 package utf16
 

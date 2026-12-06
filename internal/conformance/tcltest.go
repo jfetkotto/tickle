@@ -1,4 +1,4 @@
-// Package conformance runs third-party Tcl test files against the upfparse
+// Package conformance runs third-party Tcl test files against the tickle
 // interpreter. It provides a small "tcltest" shim (the test, testConstraint
 // and cleanupTests commands) written in Go, in the way jimtcl and partcl
 // provide theirs, so Tcl's own .test files can run unchanged.
@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/jfetkotto/upfparse/internal/tcl"
+	"github.com/jfetkotto/tickle"
 )
 
 // Result is the outcome of running one test file.
@@ -25,7 +25,7 @@ type Result struct {
 }
 
 type shim struct {
-	in          *tcl.Interp
+	in          *tickle.Interp
 	res         *Result
 	constraints map[string]bool
 	skips       map[string]string
@@ -35,7 +35,7 @@ type shim struct {
 // RunTclFile evaluates a Tcl test file and returns how its tests fared.
 func RunTclFile(name, text string) *Result {
 	res := &Result{}
-	in := tcl.New(tcl.Options{File: "/tcl/tests/" + name, MaxSteps: 50_000_000, Resolver: dirResolver{"testdata/tcl"}})
+	in := tickle.New(tickle.Options{File: "/tcl/tests/" + name, MaxSteps: 50_000_000, Resolver: dirResolver{"testdata/tcl"}})
 	s := &shim{in: in, res: res, custom: map[string]string{}, constraints: map[string]bool{
 		"unix": true, "unixOrWin": true, "notWin": true, "tempNotWin": true,
 		"singleTestInterp": true, "notRoot": true, "knownBug": false,
@@ -49,14 +49,14 @@ func RunTclFile(name, text string) *Result {
 
 func (s *shim) install() {
 	in := s.in
-	reg := func(name string, fn tcl.CmdFunc) {
+	reg := func(name string, fn tickle.CmdFunc) {
 		in.Register("tcltest::"+name, fn)
 	}
 	reg("test", s.test)
 	reg("testConstraint", s.testConstraint)
-	reg("cleanupTests", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("configure", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("ConstraintInitializer", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+	reg("cleanupTests", func(*tickle.Interp, *tickle.Call) (string, error) { return "", nil })
+	reg("configure", func(*tickle.Interp, *tickle.Call) (string, error) { return "", nil })
+	reg("ConstraintInitializer", func(in *tickle.Interp, c *tickle.Call) (string, error) {
 		if len(c.Args) != 3 {
 			return "", fmt.Errorf("wrong # args: should be \"ConstraintInitializer constraint script\"")
 		}
@@ -69,7 +69,7 @@ func (s *shim) install() {
 	})
 	// Files made by the tests live in memory; the interpreter reads them
 	// back through the resolver.
-	reg("makeFile", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+	reg("makeFile", func(in *tickle.Interp, c *tickle.Call) (string, error) {
 		if len(c.Args) < 3 {
 			return "", fmt.Errorf("wrong # args: should be \"makeFile contents name ?directory?\"")
 		}
@@ -77,40 +77,40 @@ func (s *shim) install() {
 		memFiles[path] = c.Args[1]
 		return path, nil
 	})
-	reg("removeFile", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+	reg("removeFile", func(in *tickle.Interp, c *tickle.Call) (string, error) {
 		if len(c.Args) >= 2 {
 			delete(memFiles, "/tmp/tcltest/"+c.Args[1])
 		}
 		return "", nil
 	})
-	reg("viewFile", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+	reg("viewFile", func(in *tickle.Interp, c *tickle.Call) (string, error) {
 		if len(c.Args) < 2 {
 			return "", fmt.Errorf("wrong # args: should be \"viewFile name\"")
 		}
 		return memFiles["/tmp/tcltest/"+c.Args[1]], nil
 	})
 	for _, name := range []string{"makeDirectory", "removeDirectory", "temporaryDirectory", "workingDirectory"} {
-		reg(name, func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		reg(name, func(in *tickle.Interp, c *tickle.Call) (string, error) {
 			if len(c.Args) > 1 {
 				return "/tmp/tcltest/" + c.Args[1], nil
 			}
 			return ".", nil
 		})
 	}
-	reg("loadTestedCommands", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("customMatch", func(_ *tcl.Interp, c *tcl.Call) (string, error) {
+	reg("loadTestedCommands", func(*tickle.Interp, *tickle.Call) (string, error) { return "", nil })
+	reg("customMatch", func(_ *tickle.Interp, c *tickle.Call) (string, error) {
 		if len(c.Args) != 3 {
 			return "", fmt.Errorf("wrong # args: should be \"customMatch mode script\"")
 		}
 		s.custom[c.Args[1]] = c.Args[2]
 		return "", nil
 	})
-	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
+	reg("testsDirectory", func(*tickle.Interp, *tickle.Call) (string, error) { return ".", nil })
 	// Test files start with "package require tcltest" and import its commands.
 	_, _ = in.Eval("package provide tcltest 2.5.9; namespace eval ::tcltest {namespace export *; proc RunTest {} {}}; namespace import ::tcltest::*")
 }
 
-func (s *shim) testConstraint(in *tcl.Interp, c *tcl.Call) (string, error) {
+func (s *shim) testConstraint(in *tickle.Interp, c *tickle.Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", fmt.Errorf("wrong # args: should be \"testConstraint constraint ?value?\"")
 	}
@@ -129,7 +129,7 @@ func (s *shim) testConstraint(in *tcl.Interp, c *tcl.Call) (string, error) {
 // negated with "!"; anything more complex is evaluated as an expression over
 // the constraint names.
 func (s *shim) constraintsMet(spec string) bool {
-	names, err := tcl.SplitList(spec)
+	names, err := tickle.SplitList(spec)
 	if err != nil {
 		return false
 	}
@@ -155,7 +155,7 @@ type testSpec struct {
 	errorCode                                             string
 }
 
-func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
+func (s *shim) test(in *tickle.Interp, c *tickle.Call) (string, error) {
 	a := c.Args[1:]
 	if len(a) < 3 {
 		return "", fmt.Errorf("wrong # args: should be \"test name description ?options?\"")
@@ -164,7 +164,7 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 	rest := a[2:]
 	unwrapped := false
 	if len(rest) == 1 {
-		if l, err := tcl.SplitList(rest[0]); err == nil && len(l) > 1 && len(l)%2 == 0 && strings.HasPrefix(l[0], "-") {
+		if l, err := tickle.SplitList(rest[0]); err == nil && len(l) > 1 && len(l)%2 == 0 && strings.HasPrefix(l[0], "-") {
 			rest, unwrapped = l, true
 		}
 	}
@@ -186,7 +186,7 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 				t.match = v
 			case "-returnCodes":
 				t.codes, t.codesSet = nil, true
-				names, _ := tcl.SplitList(v)
+				names, _ := tickle.SplitList(v)
 				for _, n := range names {
 					t.codes = append(t.codes, codeNumber(n))
 				}
@@ -242,7 +242,7 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 	got, err := run(t.body, t.bodyIdx)
 	code, ecode := 0, ""
 	if err != nil {
-		if e, ok := err.(*tcl.Exception); ok {
+		if e, ok := err.(*tickle.Exception); ok {
 			code, got, ecode = int(e.Code), e.Value, e.ErrorCode
 		} else {
 			code, got = 1, err.Error()
@@ -280,7 +280,7 @@ func (s *shim) matches(t testSpec, got string) bool {
 		return err == nil && r == "1"
 	}
 	if script, ok := s.custom[t.match]; ok {
-		r, err := s.in.Eval(script + " " + tcl.QuoteElement(t.result, false) + " " + tcl.QuoteElement(got, false))
+		r, err := s.in.Eval(script + " " + tickle.QuoteElement(t.result, false) + " " + tickle.QuoteElement(got, false))
 		return err == nil && (r == "1" || r == "true")
 	}
 	return got == t.result
