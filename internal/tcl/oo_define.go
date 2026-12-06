@@ -110,6 +110,9 @@ func (in *Interp) registerOODefine() {
 			if err != nil {
 				return "", err
 			}
+			if d.object != obj {
+				return "", ooErr("TCL OO MONKEY_BUSINESS", "attempt to misuse API")
+			}
 			return fn(in, d, c)
 		}}
 	}
@@ -533,21 +536,28 @@ func (in *Interp) registerOOHelpers() {
 			}
 			return "", ooErr("TCL OO MISSING_CLASS", "method not defined by a class")
 		case "method":
+			if cc.idx < cc.nfilters {
+				return m.name, nil
+			}
 			return cc.name, nil
 		case "filter":
 			if cc.idx >= cc.nfilters {
 				return "", ooErr("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context")
 			}
-			decl := "object"
-			if m.owner != nil {
-				decl = m.owner.obj.name
+			if m.filterDecl != nil {
+				return JoinList([]string{m.filterDecl.obj.name, "class", m.name}), nil
 			}
-			return JoinList([]string{decl, "object", m.name}), nil
+			return JoinList([]string{cc.obj.name, "object", m.name}), nil
 		case "target":
-			if cc.idx < cc.nfilters {
+			if cc.idx >= cc.nfilters {
 				return "", ooErr("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context")
 			}
-			return "", nil
+			t := cc.chain[cc.nfilters]
+			decl := cc.obj.name
+			if t.owner != nil {
+				decl = t.owner.obj.name
+			}
+			return JoinList([]string{decl, cc.name}), nil
 		case "caller":
 			if cc.caller == nil {
 				return "", ooErr("TCL OO NO_CONTEXT", "no caller context")

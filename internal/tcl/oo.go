@@ -18,6 +18,7 @@ type ooMethod struct {
 	private bool
 	// placeholder is a visibility setting for a method not defined (yet).
 	placeholder bool
+	filterDecl  *ooClass // for a filter step: the class that declared it
 	owner       *ooClass  // declaring class, nil for an object method
 	ownerO      *ooObject // declaring object for an object method
 	kind        string    // "method", "constructor", "destructor", "filter"
@@ -137,14 +138,28 @@ func expandClass(c *ooClass) []*ooClass {
 	return rev
 }
 
-func (o *ooObject) allFilters() []string {
-	out := append([]string(nil), o.filters...)
+// ooFilter is a filter name and where it was declared (nil for the object).
+type ooFilter struct {
+	name string
+	decl *ooClass
+}
+
+func (o *ooObject) allFilters() []ooFilter {
+	var out []ooFilter
+	for _, n := range o.filters {
+		out = append(out, ooFilter{n, nil})
+	}
+	add := func(c *ooClass) {
+		for _, n := range c.filters {
+			out = append(out, ooFilter{n, c})
+		}
+	}
 	for _, c := range o.classChainOf() {
-		out = append(out, c.filters...)
+		add(c)
 	}
 	for _, m := range o.mixins {
 		for _, c := range expandClass(m) {
-			out = append(out, c.filters...)
+			add(c)
 		}
 	}
 	return out
@@ -372,6 +387,9 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 			names = o.methodNames(false, false)
 		}
 		msg := "unknown method " + strconv.Quote(name)
+		if len(names) == 0 && public {
+			return "", ooErr("TCL LOOKUP METHOD "+name, "object %q has no visible methods", o.name)
+		}
 		if len(names) > 0 {
 			msg += ": must be " + listNames(names)
 		} else {
@@ -380,11 +398,13 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		return "", ooErr("TCL LOOKUP METHOD "+name, "%s", msg)
 	}
 	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0]}
-	if fl := o.allFilters(); len(fl) > 0 && name != "destroy" {
+	if fl := o.allFilters(); len(fl) > 0 && !in.inFilter() {
 		var pre []*ooMethod
 		for _, f := range fl {
-			if fm := o.methodChain(f); len(fm) > 0 {
-				pre = append(pre, fm[0])
+			if fm := o.methodChain(f.name); len(fm) > 0 {
+				m := *fm[0]
+				m.filterDecl = f.decl
+				pre = append(pre, &m)
 			}
 		}
 		if len(pre) > 0 {
@@ -393,6 +413,13 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		}
 	}
 	return in.ooRun(cc, args)
+}
+
+// inFilter reports whether a filter is running, as methods it calls are not
+// filtered themselves.
+func (in *Interp) inFilter() bool {
+	cc := in.curOOCall()
+	return cc != nil && cc.idx < cc.nfilters
 }
 
 func (in *Interp) curOOCall() *ooCall {
@@ -478,7 +505,10 @@ func (in *Interp) ooLinkVars(f *frame, cc *ooCall) {
 
 func (in *Interp) ooFindObject(name string) (*ooObject, error) {
 	cmd, _, ok := in.findCmd(name)
-	if !ok || cmd.ooObj == nil {
+	if ok {
+		cmd = in.followImport(cmd)
+	}
+	if !ok || cmd == nil || cmd.ooObj == nil {
 		return nil, ooErr("TCL LOOKUP OBJECT "+name, "%s does not refer to an object", name)
 	}
 	return cmd.ooObj, nil
