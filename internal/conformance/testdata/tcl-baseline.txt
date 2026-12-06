@@ -1,36 +1,47 @@
 # Minimum number of passing tests per Tcl test file (internal/conformance, TestTclSuite).
 # A file's count only goes up. Raise it when a fix lands; never lower it to hide a regression.
-# Remaining failures are features the interpreter does not have yet: namespace, dict, array,
-# regexp, format, scan, switch, try, throw, trace, variable, subst, apply, file, errorInfo.
-append.test 37
+# Known gaps behind the remaining failures: errorInfo stack traces ("while executing"), trace,
+# binary, lseq, coroutine, interp, info frame, lsearch/lsort -stride/-sorted/-bisect, string
+# is/ranges edge cases, namespace ensembles and unknown handlers, upvar/uplevel edge cases.
+append.test 39
 apply.test 0
+cmdIL.test 96
 concat.test 9
-error.test 17
-eval.test 9
-expr-old.test 0
-expr.test 0
-for.test 41
-foreach.test 38
+dict.test 298
+error.test 142
+eval.test 11
+expr-old.test 401
+expr.test 661
+for.test 55
+foreach.test 40
+format.test 220
 if.test 56
 incr.test 59
-join.test 7
-lindex.test 43
-linsert.test 27
-list.test 76
+info.test 58
+join.test 9
+lindex.test 44
+linsert.test 28
+list.test 78
 llength.test 6
-lmap.test 31
-lrange.test 28
+lmap.test 59
+lrange.test 1760
 lrepeat.test 4
-lreplace.test 57
-lsearch.test 50
+lreplace.test 3579
+lsearch.test 55
 lset.test 0
-parse.test 0
-proc-old.test 51
-proc.test 12
-set-old.test 43
-set.test 54
-split.test 16
-string.test 0
-uplevel.test 16
-upvar.test 19
+namespace.test 130
+parse.test 19
+proc-old.test 53
+proc.test 13
+regexp.test 217
+scan.test 126
+set-old.test 85
+set.test 59
+split.test 18
+string.test 438
+subst.test 27
+switch.test 77
+uplevel.test 46
+upvar.test 26
+var.test 52
 while.test 42

@@ -20,10 +20,14 @@ type frame struct {
 	caller   *frame
 	procName string
 	args     []string
+	// ns is the namespace commands and qualified names resolve in. nsFrame
+	// marks a "namespace eval" frame, whose variables are the namespace's.
+	ns      *namespace
+	nsFrame bool
 }
 
-func newFrame(caller *frame, level int) *frame {
-	return &frame{vars: map[string]*variable{}, level: level, caller: caller}
+func newFrame(caller *frame, level int, ns *namespace) *frame {
+	return &frame{vars: map[string]*variable{}, level: level, caller: caller, ns: ns}
 }
 
 // splitVarName splits "name(index)" into its parts. A name without a
@@ -37,17 +41,16 @@ func splitVarName(s string) (name, index string, isElem bool) {
 	return s, "", false
 }
 
-// lookup finds the variable for name, following "::" to the global frame.
+// lookup finds the variable for name, which may be namespace qualified.
 func (in *Interp) lookup(name string, create bool) *variable {
-	f := in.cur
-	if strings.HasPrefix(name, "::") {
-		f = in.global
-		name = strings.TrimLeft(name, ":")
+	m, tail := in.resolveVar(name, create)
+	if m == nil {
+		return nil
 	}
-	v := f.vars[name]
+	v := m[tail]
 	if v == nil && create {
 		v = &variable{}
-		f.vars[name] = v
+		m[tail] = v
 	}
 	return v
 }
@@ -121,12 +124,11 @@ func (in *Interp) VarExists(full string) bool {
 // UnsetVar removes a variable or an array element.
 func (in *Interp) UnsetVar(full string) error {
 	name, idx, elem := splitVarName(full)
-	f := in.cur
-	if strings.HasPrefix(name, "::") {
-		f = in.global
-		name = strings.TrimLeft(name, ":")
+	m, tail := in.resolveVar(name, false)
+	var v *variable
+	if m != nil {
+		v = m[tail]
 	}
-	v := f.vars[name]
 	if v == nil || (!v.defined && !v.isArray) {
 		return errorf("can't unset %q: no such variable", full)
 	}
@@ -140,7 +142,7 @@ func (in *Interp) UnsetVar(full string) error {
 		delete(v.arr, idx)
 		return nil
 	}
-	delete(f.vars, name)
+	delete(m, tail)
 	return nil
 }
 
@@ -161,7 +163,7 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 	if in.depth >= in.opts.MaxDepth {
 		return "", errorf("too many nested evaluations (infinite loop?)")
 	}
-	f := newFrame(in.cur, in.cur.level+1)
+	f := newFrame(in.cur, in.cur.level+1, p.ns)
 	f.procName = p.name
 	f.args = c.Args
 	args := c.Args[1:]

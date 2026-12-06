@@ -417,11 +417,11 @@ func (v val) number(op, side string) (num, error) {
 	if n, ok := parseNumber(v.s); ok {
 		return n, nil
 	}
-	return num{}, errorf("cannot use non-numeric string %q as %soperand of %q", v.s, side, op)
+	return num{}, errorf("cannot use non-numeric string \"%s\" as %soperand of %q", v.s, side, op)
 }
 
 func floatOperand(n num, op, side string) error {
-	return errorf("cannot use floating-point value %q as %soperand of %q", n.String(), side, op)
+	return errorf("cannot use floating-point value \"%s\" as %soperand of %q", n.String(), side, op)
 }
 
 func (v val) tryNumber() (num, bool) {
@@ -842,6 +842,15 @@ type rngState struct{ r *rand.Rand }
 
 func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	fn, ok := mathFuncs[name]
+	if user, found := in.cmds["tcl::mathfunc::"+name]; found && user.proc != nil {
+		// A procedure named tcl::mathfunc::NAME defines (or overrides) a function.
+		call := []string{"tcl::mathfunc::" + name}
+		for _, a := range args {
+			call = append(call, a.String())
+		}
+		r, err := in.Call(call...)
+		return strVal(r), err
+	}
 	if !ok {
 		return val{}, errorf("invalid command name %q", "tcl::mathfunc::"+name)
 	}
@@ -997,4 +1006,20 @@ func pick(a []num, dir int) val {
 		}
 	}
 	return numVal(best)
+}
+
+// registerMathCommands exposes the built-in functions as the commands
+// tcl::mathfunc::NAME, as Tcl does.
+func registerMathCommands(in *Interp) {
+	for name := range mathFuncs {
+		name := name
+		in.Register("tcl::mathfunc::"+name, func(in *Interp, c *Call) (string, error) {
+			args := make([]val, len(c.Args)-1)
+			for i, a := range c.Args[1:] {
+				args[i] = strVal(a)
+			}
+			v, err := in.mathFunc(name, args)
+			return v.String(), err
+		})
+	}
 }

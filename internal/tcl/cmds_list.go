@@ -12,7 +12,7 @@ func registerLists(in *Interp) {
 		"list": cmdList, "llength": cmdLlength, "lindex": cmdLindex, "lappend": cmdLappend,
 		"lrange": cmdLrange, "lsearch": cmdLsearch, "lsort": cmdLsort, "lreplace": cmdLreplace,
 		"linsert": cmdLinsert, "lreverse": cmdLreverse, "lassign": cmdLassign, "join": cmdJoin,
-		"split": cmdSplit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lset": cmdLset,
+		"split": cmdSplit, "ledit": cmdLedit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lset": cmdLset,
 	} {
 		in.Register(name, fn)
 	}
@@ -311,6 +311,9 @@ func cmdLrepeat(in *Interp, c *Call) (string, error) {
 	if err != nil || n < 0 {
 		return "", errorf("bad count %q: must be integer >= 0", c.Args[1])
 	}
+	if n*(len(c.Args)-2) > 1<<22 {
+		return "", errorf("max length of a Tcl list (%d elements) exceeded", 1<<22)
+	}
 	var out []string
 	for i := 0; i < n; i++ {
 		out = append(out, c.Args[2:]...)
@@ -483,7 +486,11 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 			b, ok2 := parseNumber(pat)
 			m = ok1 && ok2 && a.float() == b.float()
 		case "regexp":
-			return "", errorf("lsearch -regexp is not supported")
+			re, err := compileRegexp(pat, nocase)
+			if err != nil {
+				return "", err
+			}
+			m = re.MatchString(l[i])
 		}
 		if m != not {
 			hits = append(hits, i)
@@ -665,4 +672,21 @@ func dictCompare(a, b string) int {
 		return -1
 	}
 	return strings.Compare(a, b)
+}
+
+// cmdLedit is lreplace applied to a variable.
+func cmdLedit(in *Interp, c *Call) (string, error) {
+	if len(c.Args) < 4 {
+		return "", wrongArgs("ledit listVar first last ?element ...?")
+	}
+	cur, err := in.GetVar(c.Args[1])
+	if err != nil {
+		return "", err
+	}
+	args := append([]string{"lreplace", cur}, c.Args[2:]...)
+	r, err := cmdLreplace(in, &Call{Args: args})
+	if err != nil {
+		return "", err
+	}
+	return r, in.SetVar(c.Args[1], r)
 }
