@@ -432,7 +432,7 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 func (in *Interp) locateArray(full string, need bool) (*variable, string, error) {
 	name, idx, elem := splitVarName(full)
 	v := in.lookup(name, false)
-	if v != nil && v.hasTraces() && !elem {
+	if v != nil && v.hasTraces() && !elem && (v.isArray || !v.defined) {
 		if err := in.runTraces(v, name, idx, false, "array", "can't array "+quote(full)); err != nil {
 			return nil, name, err
 		}

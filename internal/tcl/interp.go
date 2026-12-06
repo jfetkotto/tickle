@@ -906,7 +906,17 @@ func (in *Interp) invoke(c *Call) (string, error) {
 	r, err := in.dispatch(cmd, c)
 	in.stepTraces = steps
 	code, res, _ := exceptionInfo(r, err)
-	if terr := in.runExecTraces(etr, "leave", c.Args, code, res); terr != nil {
+	leave := etr
+	for _, t := range cmd.etraces {
+		known := false
+		for _, x := range etr {
+			known = known || x == t
+		}
+		if !known && !t.gone {
+			leave = append(append([]*execTrace(nil), leave...), t)
+		}
+	}
+	if terr := in.runExecTraces(leave, "leave", c.Args, code, res); terr != nil {
 		return "", terr
 	}
 	for _, l := range steps {
