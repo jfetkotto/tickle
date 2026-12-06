@@ -85,9 +85,6 @@ func (in *Interp) callTrace(t *varTrace, name, idx string, elem bool, op string)
 // unsetTraces runs unset traces for an element or a variable that has just
 // been removed. Errors are ignored, as Tcl does.
 func (in *Interp) unsetTraces(v *variable, name, idx string, elem bool) {
-	if v.tracing {
-		return
-	}
 	list := v.collect(idx, elem, "unset")
 	// Traces are cleared before they run, so one may add a new trace.
 	if elem {
@@ -95,8 +92,9 @@ func (in *Interp) unsetTraces(v *variable, name, idx string, elem bool) {
 	} else {
 		v.traces = nil
 	}
+	was := v.tracing
 	v.tracing = true
-	defer func() { v.tracing = false }()
+	defer func() { v.tracing = was }()
 	for _, t := range list {
 		_ = in.callTrace(t, name, idx, elem, "unset")
 	}
