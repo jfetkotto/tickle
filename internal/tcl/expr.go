@@ -1,7 +1,6 @@
 package tcl
 
 import (
-	"fmt"
 	"math"
 	"math/big"
 	"strconv"
@@ -1159,7 +1158,7 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	for i, a := range args {
 		n, err := a.number(name, "")
 		if err != nil {
-			what := fmt.Sprintf("%q", a.String())
+			what := `"` + a.String() + `"`
 			if l, lerr := SplitList(a.String()); lerr == nil && len(l) > 1 {
 				what = "a list"
 			}
