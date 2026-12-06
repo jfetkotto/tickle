@@ -62,6 +62,46 @@ oo::define ::oo::Slot {
 }
 `
 
+// ooLibScript defines the classes TclOO ships in its script library: the
+// singleton and abstract metaclasses and the configure support classes. The
+// property commands of oo::configurable are not provided.
+const ooLibScript = `
+namespace eval ::oo {
+    ::oo::class create SingletonInstance {
+        method destroy {} {
+            ::return -code error -errorcode {TCL OO SINGLETON} "may not destroy a singleton object"
+        }
+        method <cloned> {originObject} {
+            ::return -code error -errorcode {TCL OO SINGLETON} "may not clone a singleton object"
+        }
+    }
+    ::oo::class create singleton {
+        superclass ::oo::class
+        variable object
+        unexport create createWithNamespace
+        method new args {
+            if {![info exists object] || ![info object isa object $object]} {
+                set object [next {*}$args]
+                ::oo::objdefine $object mixin ::oo::SingletonInstance
+            }
+            return $object
+        }
+    }
+    ::oo::class create abstract {
+        superclass ::oo::class
+        unexport create createWithNamespace new
+    }
+    ::oo::class create configuresupport::configurable
+    ::oo::class create configurable {
+        superclass ::oo::class
+    }
+    ::oo::Slot create configuresupport::readableproperties
+    ::oo::Slot create configuresupport::writableproperties
+    ::oo::Slot create configuresupport::objreadableproperties
+    ::oo::Slot create configuresupport::objwritableproperties
+}
+`
+
 type ooSlotImpl struct {
 	name     string
 	get      func(in *Interp, d *ooDef) []string
@@ -80,6 +120,11 @@ func (in *Interp) registerOOSlots() {
 	}
 	cls.slot = true
 	in.oo.slot = cls
+	defer func() {
+		if _, err := in.Eval(ooLibScript); err != nil {
+			panic("oo library bootstrap: " + err.Error())
+		}
+	}()
 	names := func(l []*ooClass) []string {
 		var out []string
 		for _, c := range l {

@@ -176,10 +176,12 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 			script = concatArgs(a[1:])
 		} else if w := c.Word(3); w != nil && w.Kind == parse.Braced {
 			if f, ok := in.topSource(); ok {
-				return t.evalSourceAt(f, script, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+				r, err := t.evalSourceAt(f, script, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+				return in.childTop(t, r, err)
 			}
 		}
-		return t.Eval(script)
+		r, err := t.Eval(script)
+		return in.childTop(t, r, err)
 	case "issafe":
 		if err := need(0, 1, "?path?"); err != nil {
 			return "", err
@@ -522,4 +524,13 @@ func (in *Interp) interpHidden(sub string, a []string) (string, error) {
 		return t.invoke(&Call{Args: words})
 	}
 	return "", nil
+}
+
+// childTop gives a script run in another interpreter the top-level rules of
+// that interpreter: a return that reaches the top completes normally.
+func (in *Interp) childTop(t *Interp, r string, err error) (string, error) {
+	if t != in && t.cur == t.global {
+		return t.topLevel(r, err)
+	}
+	return r, err
 }

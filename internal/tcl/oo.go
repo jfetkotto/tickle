@@ -723,7 +723,6 @@ func (in *Interp) registerOO() {
 	st.object = in.ooMakeClass(objO, nil)
 	st.class = in.ooMakeClass(clsO, []*ooClass{st.object})
 	objO.class, clsO.class = st.class, st.class
-	st.object.instances = []*ooObject{objO, clsO}
 	st.class.instances = []*ooObject{objO, clsO}
 	st.next = 20
 	in.registerOOBuiltins()
