@@ -74,18 +74,6 @@ func (s *shim) install() {
 			return ".", nil
 		})
 	}
-	in.Register("interp", func(in *tcl.Interp, c *tcl.Call) (string, error) {
-		// Only "interp alias {} name {} target ?arg ...?" is supported.
-		if len(c.Args) >= 6 && c.Args[1] == "alias" {
-			target := c.Args[5:]
-			name := c.Args[3]
-			in.Register(name, func(in *tcl.Interp, c *tcl.Call) (string, error) {
-				return in.Call(append(append([]string{}, target...), c.Args[1:]...)...)
-			})
-			return name, nil
-		}
-		return "", fmt.Errorf("interp: unsupported in the test shim")
-	})
 	reg("loadTestedCommands", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
 	reg("customMatch", func(_ *tcl.Interp, c *tcl.Call) (string, error) {
 		if len(c.Args) != 3 {

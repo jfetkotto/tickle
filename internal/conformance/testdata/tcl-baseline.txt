@@ -17,7 +17,7 @@ foreach.test 43
 format.test 220
 if.test 65
 incr.test 69
-info.test 242
+info.test 244
 join.test 9
 lindex.test 46
 linsert.test 28
@@ -29,10 +29,10 @@ lrepeat.test 8
 lreplace.test 3579
 lsearch.test 163
 lset.test 3
-namespace.test 275
-parse.test 73
+namespace.test 278
+parse.test 74
 proc-old.test 64
-proc.test 22
+proc.test 23
 regexp.test 217
 scan.test 126
 set-old.test 142
@@ -41,7 +41,7 @@ split.test 18
 string.test 684
 subst.test 27
 switch.test 142
-uplevel.test 46
-upvar.test 38
-var.test 160
+uplevel.test 47
+upvar.test 39
+var.test 161
 while.test 46

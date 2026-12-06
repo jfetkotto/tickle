@@ -150,6 +150,8 @@ type command struct {
 	ensemble *ensembleDef
 	// ctraces and etraces are the command and execution traces.
 	ctraces, etraces []*execTrace
+	// onDelete runs when the command is deleted.
+	onDelete func()
 }
 
 type aliasDef struct{}
@@ -223,6 +225,7 @@ type Interp struct {
 	procScripts map[*procDef]*scriptT
 
 	lastResult string
+	child      *childState
 	rng        *rngState
 }
 
@@ -876,4 +879,12 @@ func compiledCmd(c *Call) bool {
 		}
 	}
 	return false
+}
+
+func (in *Interp) lookupGlobalVar(name string) *variable {
+	v, ok := in.globalNS.vars[name]
+	if !ok {
+		return nil
+	}
+	return v
 }

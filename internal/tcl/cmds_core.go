@@ -699,6 +699,9 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 	delete(in.cmds, old)
 	if c.Args[2] == "" {
 		in.fireCommandTraces(cmd, old, "", "delete")
+		if cmd.onDelete != nil {
+			cmd.onDelete()
+		}
 	} else {
 		nw, _ := in.defineKey(c.Args[2])
 		in.cmds[nw] = cmd
