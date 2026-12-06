@@ -254,10 +254,7 @@ func formatString(f string, args []string) (string, error) {
 				neg = v.Sign() < 0
 				zeroV = v.Sign() == 0
 				if conv == 'u' {
-					if neg {
-						return "", fmtErr("unsigned bignum format is invalid", "BADUNSIGNED")
-					}
-					conv = 'd'
+					return "", fmtErr("unsigned bignum format is invalid", "BADUNSIGNED")
 				}
 				mag = new(big.Int).Abs(v)
 			case wide:
@@ -291,7 +288,7 @@ func formatString(f string, args []string) (string, error) {
 					mag.Abs(mag)
 				}
 			}
-			if zeroV {
+			if zeroV && conv == 'o' {
 				hash = false
 			}
 			var sb strings.Builder
@@ -309,8 +306,10 @@ func formatString(f string, args []string) (string, error) {
 				switch conv {
 				case 'o':
 					sb.WriteString("0")
-				case 'p', 'x', 'X':
+				case 'p', 'x':
 					sb.WriteString("0x")
+				case 'X':
+					sb.WriteString("0X")
 				case 'b':
 					sb.WriteString("0b")
 				}

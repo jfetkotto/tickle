@@ -247,7 +247,7 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		}
 		return strings.TrimRight(a[0], chars), nil
 	case "first", "last":
-		if err := need(2, 3, "needleString haystackString ?"+map[string]string{"first": "startIndex", "last": "lastIndex"}[sub]+"?"); err != nil {
+		if err := need(2, 3, "needleString haystackString ?"+map[string]string{"first": "startIndex", "last": "startIndex"}[sub]+"?"); err != nil {
 			return "", err
 		}
 		hay, needle := []rune(a[1]), []rune(a[0])
@@ -560,7 +560,7 @@ func (in *Interp) stringIs(a []string) (string, error) {
 				failat = utf8.RuneCountInString(s[:failat])
 			}
 		}
-	case "integer", "entier":
+	case "entier":
 		if s == "" {
 			result = !strict
 			break
@@ -568,6 +568,19 @@ func (in *Interp) stringIs(a []string) (string, error) {
 		if n, ok := parseNumber(s); !ok || !n.isInt() {
 			result = false
 			failat = utf8.RuneCountInString(s[:numberStop(s, true)])
+		}
+	case "integer":
+		// Tcl 8.6 limits this class to the native 32-bit int.
+		if s == "" {
+			result = !strict
+			break
+		}
+		if n, ok := parseNumber(s); !ok || !n.isInt() || !n.big().IsInt64() || n.big().Int64() != int64(int32(n.big().Int64())) {
+			result = false
+			failat = -1
+			if !ok || !n.isInt() {
+				failat = utf8.RuneCountInString(s[:numberStop(s, true)])
+			}
 		}
 	case "wideinteger":
 		if s == "" {
