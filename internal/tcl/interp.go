@@ -211,7 +211,7 @@ type Interp struct {
 
 	scriptCache map[*parse.Word]*parse.Script
 	textCache   map[string]*parse.Script
-	exprCache   map[string]*exprNode
+	exprCache   map[exprKey]*exprNode
 
 	// Data is free for a host to hang its own state on, such as the UPF model
 	// under construction.
@@ -239,7 +239,7 @@ func New(opts Options) *Interp {
 		cmds:        map[string]*command{},
 		scriptCache: map[*parse.Word]*parse.Script{},
 		textCache:   map[string]*parse.Script{},
-		exprCache:   map[string]*exprNode{},
+		exprCache:   map[exprKey]*exprNode{},
 		file:        opts.File,
 	}
 	in.globalNS = newNamespace("::", nil)
@@ -644,7 +644,13 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 				return "", in.annotate(lerr, cmd)
 			}
 			var ew []*parse.Word
-			if w.Kind == parse.Braced {
+			simple := w.Kind == parse.Braced
+			if w.Kind == parse.Quoted && !strings.Contains(w.Raw, "\\") {
+				if l, ok := w.Literal(); ok && l == strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(w.Raw, "{*}"), "\""), "\"") {
+					simple = true
+				}
+			}
+			if simple {
 				if ew = parse.ParseListAt(in.file, v, w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ew) != len(elems) {
 					ew = nil
 				}

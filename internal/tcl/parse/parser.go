@@ -668,7 +668,13 @@ func runeString(n int) string {
 // any diagnostics. For a "$" that does not start a variable it returns a
 // Literal "$". The part's positions are relative to text.
 func ParseSubst(file, text string, start int) (part Part, end int, ds []diag.Diagnostic) {
-	p := &parser{file: file, src: text, pos: start, loose: true}
+	return ParseSubstAt(file, text, start, 0, 0, nil)
+}
+
+// ParseSubstAt is ParseSubst for text that starts at the given position (see
+// ParseAtConts for conts).
+func ParseSubstAt(file, text string, start, line, character int, conts []int) (part Part, end int, ds []diag.Diagnostic) {
+	p := &parser{file: file, src: text, pos: start, loose: true, baseLine: line, baseChar: character, conts: conts}
 	p.lineStarts = append(p.lineStarts, 0)
 	for i := 0; i < len(text); i++ {
 		if text[i] == '\n' {

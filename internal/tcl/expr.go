@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 	"strings"
 
+	"github.com/jfetkotto/upfparse/diag"
 	"github.com/jfetkotto/upfparse/internal/tcl/parse"
 )
 
@@ -55,6 +57,8 @@ const (
 )
 
 type exprParser struct {
+	file string
+	at   exprBase
 	text string
 	pos  int
 	tok  exprToken
@@ -78,7 +82,19 @@ func barewordErr(text, word string) error {
 
 // parseExpr turns expression text into a tree.
 func parseExpr(text string) (*exprNode, error) {
-	p := &exprParser{text: text}
+	return parseExprAt(text, "", exprBase{})
+}
+
+// exprBase is where expression text starts in a file, so commands inside it
+// have source positions. The zero value means no position is known.
+type exprBase struct {
+	known      bool
+	line, char int
+	conts      string
+}
+
+func parseExprAt(text, file string, at exprBase) (*exprNode, error) {
+	p := &exprParser{text: text, file: file, at: at}
 	if err := p.next(); err != nil {
 		return nil, err
 	}
@@ -126,7 +142,14 @@ func (p *exprParser) next() error {
 	c := s[p.pos]
 	switch {
 	case c == '$' || c == '[' || c == '"':
-		part, end, ds := parse.ParseSubst("", s, p.pos)
+		var part parse.Part
+		var end int
+		var ds []diag.Diagnostic
+		if p.at.known {
+			part, end, ds = parse.ParseSubstAt(p.file, s, p.pos, p.at.line, p.at.char, p.at.contList())
+		} else {
+			part, end, ds = parse.ParseSubst("", s, p.pos)
+		}
 		if len(ds) > 0 {
 			return exprErr(s, tclSyntaxMessage(ds[0].Message), -1)
 		}
@@ -593,20 +616,65 @@ func (in *Interp) ExprBool(text string) (bool, error) {
 	return b, nil
 }
 
+func (at exprBase) contList() []int {
+	var out []int
+	for _, f := range strings.Fields(at.conts) {
+		n, _ := strconv.Atoi(f)
+		out = append(out, n)
+	}
+	return out
+}
+
+// exprBaseOf is the position of a braced expression word, if it has one.
+func (in *Interp) exprBaseOf(w *parse.Word) exprBase {
+	if w == nil || w.Kind != parse.Braced {
+		return exprBase{}
+	}
+	var sb strings.Builder
+	for _, c := range w.Conts {
+		sb.WriteString(strconv.Itoa(c) + " ")
+	}
+	return exprBase{known: true, line: w.InnerPos.Line, char: w.InnerPos.Character, conts: sb.String()}
+}
+
+type exprKey struct {
+	text string
+	at   exprBase
+}
+
 func (in *Interp) exprValue(text string) (val, error) {
-	n, ok := in.exprCache[text]
+	return in.exprValueAt(text, exprBase{})
+}
+
+func (in *Interp) exprValueAt(text string, at exprBase) (val, error) {
+	key := exprKey{text, at}
+	n, ok := in.exprCache[key]
 	if !ok {
 		var err error
-		n, err = parseExpr(text)
+		n, err = parseExprAt(text, in.file, at)
 		if err != nil {
 			return val{}, err
 		}
 		if len(in.exprCache) > 4096 {
-			in.exprCache = map[string]*exprNode{}
+			in.exprCache = map[exprKey]*exprNode{}
 		}
-		in.exprCache[text] = n
+		in.exprCache[key] = n
 	}
 	return in.evalExpr(n)
+}
+
+// ExprBoolWord evaluates the condition in argument i of c, using the word's
+// source position for the commands inside it.
+func (in *Interp) exprBoolWord(c *Call, i int) (bool, error) {
+	v, err := in.exprValueAt(c.Args[i], in.exprBaseOf(c.Word(i)))
+	if err != nil {
+		return false, err
+	}
+	b, err := v.boolean()
+	if err != nil {
+		return false, errorf("expected boolean value but got %q", v.String())
+	}
+	return b, nil
 }
 
 func (in *Interp) evalExpr(n *exprNode) (val, error) {

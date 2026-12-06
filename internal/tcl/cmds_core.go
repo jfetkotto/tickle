@@ -168,7 +168,7 @@ func cmdIf(in *Interp, c *Call) (string, error) {
 		if i >= len(args) {
 			return "", errorf("wrong # args: no expression after %q argument", args[i-1])
 		}
-		cond, err := in.ExprBool(args[i])
+		cond, err := in.exprBoolWord(c, i)
 		if err != nil {
 			return "", err
 		}
@@ -235,7 +235,7 @@ func cmdWhile(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	for {
-		ok, err := in.ExprBool(c.Args[1])
+		ok, err := in.exprBoolWord(c, 1)
 		if err != nil {
 			return "", err
 		}
@@ -257,7 +257,7 @@ func cmdFor(in *Interp, c *Call) (string, error) {
 		return "", c.context(err, `"for" initial command`)
 	}
 	for {
-		ok, err := in.ExprBool(c.Args[2])
+		ok, err := in.exprBoolWord(c, 2)
 		if err != nil {
 			return "", err
 		}
