@@ -435,11 +435,11 @@ func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string,
 	names = uniq
 	switch {
 	case d.cls != nil && private:
-		d.cls.privVars = append(d.cls.privVars, names...)
+		d.cls.privVars = names
 	case d.cls != nil:
 		d.cls.vars = names
 	case private:
-		d.obj.privVars = append(d.obj.privVars, names...)
+		d.obj.privVars = names
 	default:
 		d.obj.vars = names
 	}

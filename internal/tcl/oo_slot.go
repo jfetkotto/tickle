@@ -166,8 +166,13 @@ func (in *Interp) registerOOSlots() {
 		}}
 	variable := &ooSlotImpl{name: "variable",
 		get: func(in *Interp, d *ooDef) []string {
-			if d.cls != nil {
+			switch {
+			case d.cls != nil && d.priv:
+				return append([]string(nil), d.cls.privVars...)
+			case d.cls != nil:
 				return append([]string(nil), d.cls.vars...)
+			case d.priv:
+				return append([]string(nil), d.obj.privVars...)
 			}
 			return append([]string(nil), d.obj.vars...)
 		},

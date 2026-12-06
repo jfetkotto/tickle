@@ -996,6 +996,8 @@ func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unk
 			typ, nm = "filter", x.name
 		case unknown:
 			typ, nm = "unknown", "unknown"
+		case x.private:
+			typ = "private"
 		}
 		decl := "object"
 		if x.owner != nil {
