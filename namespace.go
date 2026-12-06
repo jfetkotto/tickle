@@ -123,8 +123,8 @@ func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, st
 		// Tcl 8.6: in a namespace-level frame, an unqualified name that is
 		// not a variable of the namespace falls back to a global one.
 		if in.cur.nsFrame && in.cur.ns != in.globalNS {
-			if _, here := in.cur.vars[name]; !here {
-				if _, glob := in.globalNS.vars[name]; glob {
+			if !varPresent(in.cur.vars[name]) {
+				if varPresent(in.globalNS.vars[name]) {
 					return in.globalNS.vars, name
 				}
 			}
@@ -312,4 +312,10 @@ func (in *Interp) defCommand(d *ooDef, name string, abbrev bool) (*command, bool
 		}
 	}
 	return nil, false
+}
+
+// varPresent reports whether a namespace variable entry stands for a variable
+// that exists or was declared, as opposed to the husk an unset leaves behind.
+func varPresent(v *variable) bool {
+	return v != nil && (v.defined || v.isArray || v.declared || v.linkArr != nil || v.nlinks > 0 || v.hasTraces())
 }

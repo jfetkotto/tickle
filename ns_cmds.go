@@ -359,6 +359,11 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 		}
 		qual, _, q := splitQualified(name)
 		ns := in.cur.ns
+		if !q && in.cur.nsFrame && ns != in.globalNS {
+			if !varPresent(in.cur.vars[tail]) {
+				ns = in.globalNS
+			}
+		}
 		if q {
 			if qual == "" || strings.HasPrefix(name, "::") {
 				ns = in.globalNS.walk(nsSegments(qual), false)
