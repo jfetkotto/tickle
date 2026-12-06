@@ -1,6 +1,7 @@
 package tcl
 
 import (
+	"math/big"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,6 +22,28 @@ func registerLists(in *Interp) {
 // "N+M" / "N-M". It returns an index that may lie outside the list.
 func parseIndex(s string, length int) (int, error) {
 	bad := errorf("bad index %q: must be integer?[+-]integer? or end?[+-]integer?", s)
+	bad.ErrorCode = "TCL VALUE INDEX"
+	const far = 1 << 60
+	clamp := func(v *big.Int) int {
+		if v.Cmp(big.NewInt(far)) > 0 {
+			return far
+		}
+		if v.Cmp(big.NewInt(-far)) < 0 {
+			return -far
+		}
+		return int(v.Int64())
+	}
+	// operand reads an integer with no leading sign or space.
+	operand := func(t string) (*big.Int, bool) {
+		if t == "" || isTclSpace(t[0]) {
+			return nil, false
+		}
+		n, ok := parseNumber(t)
+		if !ok || !n.isInt() || isTclSpace(t[len(t)-1]) {
+			return nil, false
+		}
+		return n.big(), true
+	}
 	if strings.HasPrefix(s, "end") {
 		rest := s[3:]
 		if rest == "" {
@@ -29,41 +52,38 @@ func parseIndex(s string, length int) (int, error) {
 		if rest[0] != '-' && rest[0] != '+' {
 			return 0, bad
 		}
-		n, err := strconv.Atoi(rest[1:])
-		if err != nil {
+		n, ok := operand(rest[1:])
+		if !ok {
 			return 0, bad
 		}
+		v := new(big.Int).Set(n)
 		if rest[0] == '-' {
-			return length - 1 - n, nil
+			v.Neg(v)
 		}
-		return length - 1 + n, nil
+		return clamp(v.Add(v, big.NewInt(int64(length-1)))), nil
 	}
-	if n, err := strconv.Atoi(s); err == nil {
-		return n, nil
-	}
-	if v, ok := parseNumber(s); ok && v.isInt() {
-		// Hex, octal, binary and huge integers: saturate far outside any list.
-		const far = 1 << 60
-		if !v.big().IsInt64() || v.big().Int64() > far {
-			if v.big().Sign() < 0 {
-				return -far, nil
-			}
-			return far, nil
-		}
-		return int(v.big().Int64()), nil
+	if n, ok := parseNumber(s); ok && n.isInt() {
+		return clamp(n.big()), nil
 	}
 	for i := 1; i < len(s); i++ {
-		if s[i] == '+' || s[i] == '-' {
-			a, err1 := strconv.Atoi(s[:i])
-			b, err2 := strconv.Atoi(s[i+1:])
-			if err1 != nil || err2 != nil {
-				return 0, bad
-			}
-			if s[i] == '-' {
-				b = -b
-			}
-			return a + b, nil
+		if s[i] != '+' && s[i] != '-' {
+			continue
 		}
+		left, ok := parseNumber(s[:i])
+		if !ok || !left.isInt() {
+			continue
+		}
+		right, ok := operand(s[i+1:])
+		if !ok {
+			continue
+		}
+		v := new(big.Int).Set(left.big())
+		if s[i] == '-' {
+			v.Sub(v, right)
+		} else {
+			v.Add(v, right)
+		}
+		return clamp(v), nil
 	}
 	return 0, bad
 }

@@ -562,7 +562,16 @@ func (p *parser) backslash() string {
 		p.pos += 1 + digits
 		return runeString(n)
 	case 'U':
-		n, digits := p.hex(p.pos+1, 8)
+		// Up to eight digits, but never past the last code point.
+		n, digits := 0, 0
+		for digits < 8 && p.pos+1+digits < len(p.src) {
+			d := hexVal(p.src[p.pos+1+digits])
+			if d < 0 || n<<4|d > 0x10FFFF {
+				break
+			}
+			n = n<<4 | d
+			digits++
+		}
 		if digits == 0 {
 			p.pos++
 			return "U"

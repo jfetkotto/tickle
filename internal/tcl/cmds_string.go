@@ -1,6 +1,7 @@
 package tcl
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"unicode"
@@ -11,11 +12,32 @@ func registerStrings(in *Interp) {
 	in.Register("string", cmdString)
 }
 
+const defaultTrimSet = "\t\n\v\f\r \x00\u0085\u00a0\u1680\u180e\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u200b\u2028\u2029\u202f\u205f\u2060\u3000\ufeff"
+
+// strOptPrefix reports whether arg is an abbreviation (two or more
+// characters) of option, as Tcl's string commands accept.
+func strOptPrefix(arg, option string) bool {
+	return len(arg) > 1 && strings.HasPrefix(option, arg)
+}
+
+func badStrOption(arg, must string) error {
+	e := errorf("bad option %q: must be %s", arg, must)
+	e.ErrorCode = "TCL LOOKUP INDEX option " + QuoteElement(arg, false)
+	return e
+}
+
+// idxArg parses an index for a string of n characters, where end is n-1.
+func idxArg(s string, n int) (int, error) { return parseIndex(s, n) }
+
 func cmdString(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("string subcommand ?arg ...?")
 	}
 	sub, a := c.Args[1], c.Args[2:]
+	sub, err := ensembleSub(sub, stringSubs)
+	if err != nil {
+		return "", err
+	}
 	need := func(min, max int, usage string) error {
 		if len(a) < min || (max >= 0 && len(a) > max) {
 			return wrongArgs("string " + sub + " " + usage)
@@ -28,12 +50,17 @@ func cmdString(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		return strconv.Itoa(utf8.RuneCountInString(a[0])), nil
+	case "bytelength":
+		if err := need(1, 1, "string"); err != nil {
+			return "", err
+		}
+		return strconv.Itoa(len(a[0])), nil
 	case "index":
 		if err := need(2, 2, "string charIndex"); err != nil {
 			return "", err
 		}
 		r := []rune(a[0])
-		i, err := parseIndex(a[1], len(r))
+		i, err := idxArg(a[1], len(r))
 		if err != nil {
 			return "", err
 		}
@@ -46,13 +73,16 @@ func cmdString(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		r := []rune(a[0])
-		f, err := parseIndex(a[1], len(r))
+		f, err := idxArg(a[1], len(r))
 		if err != nil {
 			return "", err
 		}
-		l, err := parseIndex(a[2], len(r))
+		l, err := idxArg(a[2], len(r))
 		if err != nil {
 			return "", err
+		}
+		if l < 0 {
+			return "", nil
 		}
 		if f < 0 {
 			f = 0
@@ -65,90 +95,132 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		}
 		return string(r[f : l+1]), nil
 	case "equal", "compare":
+		usage := "?-nocase? ?-length int? string1 string2"
+		if len(a) < 2 || len(a) > 5 {
+			return "", wrongArgs("string " + sub + " " + usage)
+		}
 		nocase := false
-		length := -1
-		for len(a) > 2 && strings.HasPrefix(a[0], "-") {
-			switch a[0] {
-			case "-nocase":
+		length := int64(-1)
+		for i := 0; i < len(a)-2; i++ {
+			switch {
+			case strOptPrefix(a[i], "-nocase"):
 				nocase = true
-				a = a[1:]
-			case "-length":
-				n, err := strconv.Atoi(a[1])
+			case strOptPrefix(a[i], "-length"):
+				if i+1 >= len(a)-2 {
+					return "", wrongArgs("string " + sub + " " + usage)
+				}
+				i++
+				n, err := wideArg(a[i])
 				if err != nil {
-					return "", errorf("expected integer but got %q", a[1])
+					return "", err
 				}
 				length = n
-				a = a[2:]
 			default:
-				return "", errorf("bad option %q: must be -nocase or -length", a[0])
+				return "", badStrOption(a[i], "-nocase or -length")
 			}
 		}
-		if len(a) != 2 {
-			return "", wrongArgs("string " + sub + " ?-nocase? ?-length int? string1 string2")
-		}
-		x, y := a[0], a[1]
+		x, y := []rune(a[len(a)-2]), []rune(a[len(a)-1])
 		if length >= 0 {
-			x, y = firstRunes(x, length), firstRunes(y, length)
+			if int64(len(x)) > length {
+				x = x[:length]
+			}
+			if int64(len(y)) > length {
+				y = y[:length]
+			}
 		}
-		if nocase {
-			x, y = strings.ToLower(x), strings.ToLower(y)
+		cmp := 0
+		for i := 0; i < len(x) && i < len(y) && cmp == 0; i++ {
+			p, q := x[i], y[i]
+			if nocase {
+				p, q = unicode.ToLower(p), unicode.ToLower(q)
+			}
+			switch {
+			case p < q:
+				cmp = -1
+			case p > q:
+				cmp = 1
+			}
+		}
+		if cmp == 0 {
+			switch {
+			case len(x) < len(y):
+				cmp = -1
+			case len(x) > len(y):
+				cmp = 1
+			}
 		}
 		if sub == "equal" {
-			return boolStr(x == y), nil
+			return boolStr(cmp == 0), nil
 		}
-		return strconv.Itoa(strings.Compare(x, y)), nil
+		return strconv.Itoa(cmp), nil
 	case "match":
-		nocase := false
-		if len(a) == 3 && a[0] == "-nocase" {
-			nocase, a = true, a[1:]
-		}
-		if len(a) != 2 {
+		if len(a) < 2 || len(a) > 3 {
 			return "", wrongArgs("string match ?-nocase? pattern string")
 		}
-		return boolStr(globMatch(a[0], a[1], nocase)), nil
-	case "map":
 		nocase := false
-		if len(a) == 3 && a[0] == "-nocase" {
-			nocase, a = true, a[1:]
+		if len(a) == 3 {
+			if !strOptPrefix(a[0], "-nocase") {
+				return "", badStrOption(a[0], "-nocase")
+			}
+			nocase = true
 		}
-		if len(a) != 2 {
-			return "", wrongArgs("string map ?-nocase? mapping string")
+		return boolStr(globMatch(a[len(a)-2], a[len(a)-1], nocase)), nil
+	case "map":
+		if len(a) < 2 || len(a) > 3 {
+			return "", wrongArgs("string map ?-nocase? charMap string")
 		}
-		m, err := SplitList(a[0])
+		nocase := false
+		if len(a) == 3 {
+			if !strOptPrefix(a[0], "-nocase") {
+				return "", badStrOption(a[0], "-nocase")
+			}
+			nocase = true
+		}
+		m, err := SplitList(a[len(a)-2])
 		if err != nil {
 			return "", err
 		}
 		if len(m)%2 != 0 {
-			return "", errorf("char map list unbalanced")
+			e := errorf("char map list unbalanced")
+			e.ErrorCode = "TCL OPERATION MAP ODDELEMENTS"
+			return "", e
 		}
-		return stringMap(m, a[1], nocase), nil
+		return stringMap(m, a[len(a)-1], nocase), nil
 	case "tolower", "toupper", "totitle":
 		if len(a) < 1 || len(a) > 3 {
 			return "", wrongArgs("string " + sub + " string ?first? ?last?")
 		}
 		r := []rune(a[0])
 		f, l := 0, len(r)-1
-		var err error
 		if len(a) > 1 {
-			if f, err = parseIndex(a[1], len(r)); err != nil {
+			var err error
+			if f, err = idxArg(a[1], len(r)); err != nil {
 				return "", err
+			}
+			if f < 0 {
+				f = 0
 			}
 			l = f
-		}
-		if len(a) > 2 {
-			if l, err = parseIndex(a[2], len(r)); err != nil {
-				return "", err
+			if len(a) > 2 {
+				if l, err = idxArg(a[2], len(r)); err != nil {
+					return "", err
+				}
+			}
+			if l >= len(r) {
+				l = len(r) - 1
+			}
+			if l < f {
+				return a[0], nil
 			}
 		}
-		for i := range r {
-			if i < f || i > l {
-				continue
-			}
+		for i := f; i <= l && i < len(r); i++ {
 			switch {
 			case sub == "tolower":
 				r[i] = unicode.ToLower(r[i])
-			case sub == "toupper" || i == f:
+			case sub == "toupper":
 				r[i] = unicode.ToUpper(r[i])
+			case i == f:
+				r[i] = unicode.ToTitle(r[i])
 			default:
 				r[i] = unicode.ToLower(r[i])
 			}
@@ -158,7 +230,7 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		if err := need(1, 2, "string ?chars?"); err != nil {
 			return "", err
 		}
-		chars := " \t\n\r\v\f"
+		chars := defaultTrimSet
 		if len(a) == 2 {
 			chars = a[1]
 		}
@@ -170,41 +242,37 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		}
 		return strings.TrimRight(a[0], chars), nil
 	case "first", "last":
-		if err := need(2, 3, "needleString haystackString ?startIndex?"); err != nil {
+		if err := need(2, 3, "needleString haystackString ?"+map[string]string{"first": "startIndex", "last": "lastIndex"}[sub]+"?"); err != nil {
 			return "", err
 		}
-		hay := []rune(a[1])
-		needle := []rune(a[0])
-		if sub == "first" {
-			start := 0
-			if len(a) == 3 {
-				var err error
-				if start, err = parseIndex(a[2], len(hay)); err != nil {
-					return "", err
-				}
-				if start < 0 {
-					start = 0
-				}
+		hay, needle := []rune(a[1]), []rune(a[0])
+		idx := 0
+		if len(a) == 3 {
+			var err error
+			if idx, err = idxArg(a[2], len(hay)); err != nil {
+				return "", err
 			}
-			for i := start; i+len(needle) <= len(hay); i++ {
+		}
+		if len(needle) == 0 {
+			return "-1", nil
+		}
+		if sub == "first" {
+			if idx < 0 {
+				idx = 0
+			}
+			for i := idx; i+len(needle) <= len(hay); i++ {
 				if string(hay[i:i+len(needle)]) == string(needle) {
 					return strconv.Itoa(i), nil
 				}
 			}
 			return "-1", nil
 		}
-		end := len(hay) - len(needle)
-		if len(a) == 3 {
-			e, err := parseIndex(a[2], len(hay))
-			if err != nil {
-				return "", err
-			}
-			if e < end+0 {
-				end = e - len(needle) + 1
-			}
+		last := len(hay) - 1
+		if len(a) == 3 && idx < last {
+			last = idx
 		}
-		for i := end; i >= 0; i-- {
-			if i+len(needle) <= len(hay) && string(hay[i:i+len(needle)]) == string(needle) {
+		for i := last + 1 - len(needle); i >= 0; i-- {
+			if string(hay[i:i+len(needle)]) == string(needle) {
 				return strconv.Itoa(i), nil
 			}
 		}
@@ -213,14 +281,22 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		if err := need(2, 2, "string count"); err != nil {
 			return "", err
 		}
-		n, err := strconv.Atoi(a[1])
+		n, err := wideArg(a[1])
 		if err != nil {
-			return "", errorf("expected integer but got %q", a[1])
+			return "", err
 		}
-		if n < 0 || n*len(a[0]) > 1<<26 {
-			return "", errorf("string size overflow")
+		if n == 1 {
+			return a[0], nil
 		}
-		return strings.Repeat(a[0], n), nil
+		if n < 1 || a[0] == "" {
+			return "", nil
+		}
+		if n > (1<<28)/int64(len(a[0])) {
+			e := errorf("max size for a Tcl value (%d bytes) exceeded", int64(math.MaxInt64))
+			e.ErrorCode = "TCL MEMORY"
+			return "", e
+		}
+		return strings.Repeat(a[0], int(n)), nil
 	case "reverse":
 		if err := need(1, 1, "string"); err != nil {
 			return "", err
@@ -235,22 +311,23 @@ func cmdString(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		r := []rune(a[0])
-		f, err := parseIndex(a[1], len(r))
+		f, err := idxArg(a[1], len(r))
 		if err != nil {
 			return "", err
 		}
-		l, err := parseIndex(a[2], len(r))
+		l, err := idxArg(a[2], len(r))
 		if err != nil {
 			return "", err
+		}
+		end := len(r) - 1
+		if l < 0 || f > end || l < f {
+			return a[0], nil
 		}
 		if f < 0 {
 			f = 0
 		}
-		if l >= len(r) {
-			l = len(r) - 1
-		}
-		if f > l || f >= len(r) {
-			return a[0], nil
+		if l > end {
+			l = end
 		}
 		repl := ""
 		if len(a) == 4 {
@@ -262,12 +339,9 @@ func cmdString(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		r := []rune(a[0])
-		i, err := parseIndex(a[1], len(r))
+		i, err := idxArg(a[1], len(r)+1)
 		if err != nil {
 			return "", err
-		}
-		if a[1] == "end" {
-			i = len(r)
 		}
 		if i < 0 {
 			i = 0
@@ -277,49 +351,52 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		}
 		return string(r[:i]) + a[2] + string(r[i:]), nil
 	case "wordstart", "wordend":
-		if err := need(2, 2, "string charIndex"); err != nil {
+		if err := need(2, 2, "string index"); err != nil {
 			return "", err
 		}
 		r := []rune(a[0])
-		i, err := parseIndex(a[1], len(r))
+		i, err := idxArg(a[1], len(r))
 		if err != nil {
 			return "", err
+		}
+		if sub == "wordstart" {
+			if i >= len(r) {
+				i = len(r) - 1
+			}
+			cur := 0
+			if i > 0 {
+				cur = i
+				for ; cur >= 0; cur-- {
+					if !isWordRune(r[cur]) {
+						break
+					}
+				}
+				if cur != i {
+					cur++
+				}
+			}
+			return strconv.Itoa(cur), nil
 		}
 		if i < 0 {
 			i = 0
 		}
 		if i >= len(r) {
-			if sub == "wordend" {
-				return strconv.Itoa(len(r)), nil
-			}
-			i = len(r) - 1
+			return strconv.Itoa(len(r)), nil
 		}
-		word := func(c rune) bool { return unicode.IsLetter(c) || unicode.IsDigit(c) || c == '_' }
-		if sub == "wordstart" {
-			if len(r) == 0 {
-				return "0", nil
-			}
-			if !word(r[i]) {
-				return strconv.Itoa(i), nil
-			}
-			for i > 0 && word(r[i-1]) {
-				i--
-			}
-			return strconv.Itoa(i), nil
+		cur := i
+		for cur < len(r) && isWordRune(r[cur]) {
+			cur++
 		}
-		if !word(r[i]) {
-			return strconv.Itoa(i + 1), nil
+		if cur == i {
+			cur++
 		}
-		for i < len(r) && word(r[i]) {
-			i++
-		}
-		return strconv.Itoa(i), nil
+		return strconv.Itoa(cur), nil
 	case "cat":
 		return strings.Join(a, ""), nil
 	case "is":
 		return in.stringIs(a)
 	}
-	return "", errorf("unknown or ambiguous subcommand %q: must be cat, compare, equal, first, index, insert, is, last, length, map, match, range, repeat, replace, reverse, tolower, totitle, toupper, trim, trimleft, trimright, wordend, or wordstart", sub)
+	return "", nil
 }
 
 func firstRunes(s string, n int) string {
@@ -574,4 +651,29 @@ func hexVal(c byte) int {
 		return int(c-'A') + 10
 	}
 	return -1
+}
+
+var stringSubs = []string{"cat", "compare", "equal", "first", "index", "insert", "is", "last", "length", "map", "match",
+	"range", "repeat", "replace", "reverse", "tolower", "totitle", "toupper", "trim", "trimleft", "trimright", "wordend", "wordstart"}
+
+// ensembleSub resolves a possibly abbreviated subcommand of a built-in
+// ensemble, with Tcl's message when it is unknown or ambiguous.
+func ensembleSub(sub string, names []string) (string, error) {
+	hit, n := "", 0
+	for _, nm := range names {
+		if nm == sub {
+			return nm, nil
+		}
+		if sub != "" && strings.HasPrefix(nm, sub) {
+			hit = nm
+			n++
+		}
+	}
+	if n == 1 {
+		return hit, nil
+	}
+	list := strings.Join(names[:len(names)-1], ", ") + ", or " + names[len(names)-1]
+	e := errorf("unknown or ambiguous subcommand %q: must be %s", sub, list)
+	e.ErrorCode = "TCL LOOKUP SUBCOMMAND " + QuoteElement(sub, false)
+	return "", e
 }
