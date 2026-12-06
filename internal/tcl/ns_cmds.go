@@ -205,7 +205,7 @@ func cmdNamespace(in *Interp, c *Call) (string, error) {
 			return "", e
 		}
 		if cmd.origin != "" {
-			return "::" + cmd.origin, nil
+			return "::" + in.realKey(cmd.origin), nil
 		}
 		return "::" + key, nil
 	case "export":
@@ -369,7 +369,7 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 		return "", nil
 	}
 	if cmd.origin != "" {
-		return "::" + cmd.origin, nil
+		return "::" + in.realKey(cmd.origin), nil
 	}
 	return "::" + key, nil
 }
@@ -395,6 +395,7 @@ func (in *Interp) deleteNS(ns *namespace) {
 	}
 	segs := nsSegments(ns.name)
 	delete(ns.parent.children, segs[len(segs)-1])
+	in.dropDangling()
 }
 
 func (in *Interp) nsImport(a []string) (string, error) {
@@ -431,7 +432,7 @@ func (in *Interp) nsImport(a []string) (string, error) {
 				e = errorf("no namespace specified in import pattern %q", pat)
 				e.ErrorCode = "TCL IMPORT ORIGIN"
 			} else {
-				e = errorf("import pattern %q tries to import from namespace %q into itself", pat, src.name)
+				e = errorf("import pattern %q tries to import from namespace %q into itself", pat, nsTail(src))
 				e.ErrorCode = "TCL IMPORT SELF"
 			}
 			return "", e
@@ -451,28 +452,80 @@ func (in *Interp) nsImport(a []string) (string, error) {
 				continue
 			}
 			dst := in.cur.ns.prefix() + name
-			cp := *cmd
-			cp.origin = key
-			if cmd.origin != "" {
-				cp.origin = cmd.origin
-			}
-			if old, exists := in.cmds[dst]; exists && !force {
-				if old.origin == cp.origin && old.origin != "" {
+			cp := &command{name: name, origin: key}
+			old, exists := in.cmds[dst]
+			if exists && !force {
+				if old.origin != "" && in.realKey(dst) == in.realKey(key) {
 					continue
 				}
 				e := errorf("can't import command %q: already exists", name)
 				e.ErrorCode = "TCL IMPORT OVERWRITE"
 				return "", e
 			}
-			if old, exists := in.cmds[dst]; exists && old.origin == "" && cp.origin == dst {
-				e := errorf("import pattern %q would create a loop containing command %q", pat, "::"+dst)
-				e.ErrorCode = "TCL IMPORT LOOP"
-				return "", e
+			if exists && cmd.origin != "" {
+				for k, i := cmd.origin, 0; k != "" && i < 100; i++ {
+					if k == dst {
+						e := errorf("import pattern %q would create a loop containing command %q", pat, "::"+dst)
+						e.ErrorCode = "TCL IMPORT LOOP"
+						return "", e
+					}
+					next, ok := in.cmds[k]
+					if !ok {
+						break
+					}
+					k = next.origin
+				}
 			}
-			in.cmds[dst] = &cp
+			in.cmds[dst] = cp
 		}
 	}
 	return "", nil
+}
+
+func nsTail(ns *namespace) string {
+	segs := nsSegments(ns.name)
+	if len(segs) == 0 {
+		return ""
+	}
+	return segs[len(segs)-1]
+}
+
+// realKey follows import links from key to the command they lead to.
+func (in *Interp) realKey(key string) string {
+	for i := 0; i < 100; i++ {
+		c, ok := in.cmds[key]
+		if !ok || c.origin == "" {
+			return key
+		}
+		key = c.origin
+	}
+	return key
+}
+
+// followImport resolves an imported command to the command it links to.
+func (in *Interp) followImport(cmd *command) *command {
+	for i := 0; cmd != nil && cmd.origin != ""; i++ {
+		if i > 100 {
+			return nil
+		}
+		cmd = in.cmds[cmd.origin]
+	}
+	return cmd
+}
+
+// dropDangling deletes imported commands whose origin no longer exists.
+func (in *Interp) dropDangling() {
+	for changed := true; changed; {
+		changed = false
+		for k, c := range in.cmds {
+			if c.origin != "" {
+				if _, ok := in.cmds[c.origin]; !ok {
+					delete(in.cmds, k)
+					changed = true
+				}
+			}
+		}
+	}
 }
 
 func (in *Interp) nsForget(pat string) error {
@@ -483,6 +536,10 @@ func (in *Interp) nsForget(pat string) error {
 		return e
 	}
 	p := in.cur.ns.prefix()
+	nsOf := func(key string) *namespace {
+		q, _, _ := splitQualified(key)
+		return in.globalNS.walk(nsSegments(q), false)
+	}
 	for key, cmd := range in.cmds {
 		if cmd.origin == "" || !strings.HasPrefix(key, p) || strings.Contains(key[len(p):], "::") {
 			continue
@@ -493,16 +550,22 @@ func (in *Interp) nsForget(pat string) error {
 				continue
 			}
 		} else {
-			oq, ot, _ := splitQualified(cmd.origin)
-			if "::"+oq != src.name && !(oq == "" && src == in.globalNS) {
-				continue
+			real := in.realKey(key)
+			use := real
+			if nsOf(real) != src {
+				if cmd.origin == real || nsOf(cmd.origin) != src {
+					continue
+				}
+				use = cmd.origin
 			}
+			_, ot, _ := splitQualified(use)
 			if !globMatch(tail, ot, false) {
 				continue
 			}
 		}
 		delete(in.cmds, key)
 	}
+	in.dropDangling()
 	return nil
 }
 
@@ -542,8 +605,8 @@ type ensembleDef struct {
 	paramSet bool
 }
 
-var ensCreateOpts = []string{"-command", "-map", "-parameters", "-prefix", "-subcommands", "-unknown"}
-var ensConfigOpts = []string{"-map", "-namespace", "-parameters", "-prefix", "-subcommands", "-unknown"}
+var ensCreateOpts = []string{"-command", "-map", "-parameters", "-prefixes", "-subcommands", "-unknown"}
+var ensConfigOpts = []string{"-map", "-namespace", "-parameters", "-prefixes", "-subcommands", "-unknown"}
 
 func (in *Interp) nsEnsemble(c *Call, a []string) (string, error) {
 	if len(a) < 1 {
@@ -595,14 +658,23 @@ func (in *Interp) nsEnsemble(c *Call, a []string) (string, error) {
 			return "", wrongArgs("namespace ensemble exists cmdname")
 		}
 		cmd, _, ok := in.findCmd(a[1])
-		return boolStr(ok && cmd.ensemble != nil), nil
+		if ok {
+			cmd = in.followImport(cmd)
+		}
+		return boolStr(ok && cmd != nil && cmd.ensemble != nil), nil
 	}
 	// configure
 	if len(a) < 2 || (len(a) != 3 && len(a)%2 == 1) {
 		return "", wrongArgs("namespace ensemble configure cmdname ?-option value ...? ?arg ...?")
 	}
 	cmd, _, ok := in.findCmd(a[1])
-	if !ok || cmd.ensemble == nil {
+	if !ok {
+		e := errorf("unknown command %q", a[1])
+		e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(a[1], false)
+		return "", e
+	}
+	cmd = in.followImport(cmd)
+	if cmd == nil || cmd.ensemble == nil {
 		e := errorf("%q is not an ensemble command", a[1])
 		e.ErrorCode = "TCL LOOKUP ENSEMBLE " + QuoteElement(a[1], false)
 		return "", e
@@ -667,7 +739,7 @@ func (in *Interp) ensGet(d *ensembleDef, opt string) string {
 		return d.ns.name
 	case "-parameters":
 		return JoinList(d.params)
-	case "-prefix":
+	case "-prefixes":
 		return boolStr(d.prefix)
 	case "-subcommands":
 		return JoinList(d.subcmds)
@@ -692,7 +764,7 @@ func (in *Interp) ensSet(d *ensembleDef, opt, v string) error {
 		default:
 			d.unknown = l
 		}
-	case "-prefix":
+	case "-prefixes":
 		b, ok := parseBool(v)
 		if !ok {
 			return errorf("expected boolean value but got %q", v)
@@ -854,7 +926,11 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 				if d.prefix {
 					word += " or ambiguous"
 				}
-				e.Value = word + " subcommand \"" + sub + "\": must be " + joinOr(names)
+				list := names[0]
+				if len(names) > 1 {
+					list = strings.Join(names[:len(names)-1], ", ") + ", or " + names[len(names)-1]
+				}
+				e.Value = word + " subcommand \"" + sub + "\": must be " + list
 			}
 			return "", e
 		}
@@ -868,6 +944,20 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 		}
 		nc := *c
 		nc.Args = words
-		return in.invoke(&nc)
+		r, err := in.invoke(&nc)
+		if e, ok := err.(*Exception); ok && e.Code == CodeError && e.ErrorCode == "TCL WRONGARGS" {
+			inserted := len(prefix) + len(d.params)
+			if inserted <= len(words) {
+				const lead = "wrong # args: should be \""
+				from := JoinList(words[:inserted])
+				if strings.HasPrefix(e.Value, lead+from) {
+					rest := e.Value[len(lead)+len(from):]
+					if rest == "" || rest[0] == ' ' || rest[0] == '"' {
+						e.Value = lead + JoinList(args[:subIdx+1]) + rest
+					}
+				}
+			}
+		}
+		return r, err
 	}
 }

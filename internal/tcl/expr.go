@@ -1012,9 +1012,15 @@ func (r *rngState) next() float64 {
 
 func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	fn, ok := mathFuncs[name]
-	if user, found := in.cmds["tcl::mathfunc::"+name]; found && user.proc != nil {
+	key := in.cur.ns.prefix() + "tcl::mathfunc::" + name
+	user, found := in.cmds[key]
+	if !found || user.proc == nil {
+		key = "tcl::mathfunc::" + name
+		user, found = in.cmds[key]
+	}
+	if found && user.proc != nil {
 		// A procedure named tcl::mathfunc::NAME defines (or overrides) a function.
-		call := []string{"tcl::mathfunc::" + name}
+		call := []string{"::" + key}
 		for _, a := range args {
 			call = append(call, a.String())
 		}

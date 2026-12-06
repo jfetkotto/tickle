@@ -593,6 +593,13 @@ func (in *Interp) invoke(c *Call) (string, error) {
 	if in.Trace != nil {
 		in.Trace(c)
 	}
+	if cmd.origin != "" {
+		if cmd = in.followImport(cmd); cmd == nil {
+			e := errorf("invalid command name %q", name)
+			e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
+			return "", e
+		}
+	}
 	in.cmdCount++
 	saved := in.call
 	in.call = c

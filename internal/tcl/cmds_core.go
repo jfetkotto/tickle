@@ -672,7 +672,13 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 		if cmd.ensemble != nil {
 			cmd.ensemble.key = nw
 		}
+		for _, o := range in.cmds {
+			if o.origin == old {
+				o.origin = nw
+			}
+		}
 	}
+	in.dropDangling()
 	return "", nil
 }
 

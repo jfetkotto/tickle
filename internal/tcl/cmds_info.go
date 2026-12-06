@@ -160,12 +160,16 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		if err := args(0, 1, " ?pattern?"); err != nil {
 			return "", err
 		}
+		seen := map[string]bool{}
 		var out []string
-		for _, n := range in.Commands() {
-			if strings.HasPrefix(n, "tcl::mathfunc::") {
-				f := strings.TrimPrefix(n, "tcl::mathfunc::")
-				if len(a) == 0 || globMatch(a[0], f, false) {
-					out = append(out, f)
+		for _, p := range []string{in.cur.ns.prefix() + "tcl::mathfunc::", "tcl::mathfunc::"} {
+			for _, n := range in.Commands() {
+				if strings.HasPrefix(n, p) && !strings.Contains(n[len(p):], "::") {
+					f := n[len(p):]
+					if !seen[f] && (len(a) == 0 || globMatch(a[0], f, false)) {
+						seen[f] = true
+						out = append(out, f)
+					}
 				}
 			}
 		}
@@ -256,12 +260,10 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 
 func (in *Interp) findProc(name string) (*procDef, error) {
 	cmd, _, ok := in.findCmd(name)
-	if ok && cmd.origin != "" {
-		if o, ok2 := in.cmds[cmd.origin]; ok2 {
-			cmd = o
-		}
+	if ok {
+		cmd = in.followImport(cmd)
 	}
-	if !ok || cmd.proc == nil {
+	if !ok || cmd == nil || cmd.proc == nil {
 		e := errorf("%q isn't a procedure", name)
 		e.ErrorCode = "TCL LOOKUP PROCEDURE " + name
 		return nil, e
@@ -315,7 +317,7 @@ func (in *Interp) infoCommands(a []string, procsOnly bool) string {
 			return true
 		}
 		if c.origin != "" {
-			if o, ok := in.cmds[c.origin]; ok {
+			if o := in.followImport(c); o != nil {
 				return o.proc != nil
 			}
 		}

@@ -46,11 +46,31 @@ func splitQualified(name string) (qual, tail string, qualified bool) {
 }
 
 func nsSegments(q string) []string {
+	// Leading colons are skipped, then segments are separated by runs of two
+	// or more colons; a trailing run is ignored.
 	var out []string
-	for _, s := range strings.Split(q, "::") {
-		if s != "" {
-			out = append(out, s)
+	i := 0
+	if strings.HasPrefix(q, "::") {
+		for i < len(q) && q[i] == ':' {
+			i++
 		}
+	}
+	start := i
+	for i < len(q) {
+		if q[i] == ':' && i+1 < len(q) && q[i+1] == ':' {
+			if i > start {
+				out = append(out, q[start:i])
+			}
+			for i < len(q) && q[i] == ':' {
+				i++
+			}
+			start = i
+			continue
+		}
+		i++
+	}
+	if start < len(q) {
+		out = append(out, q[start:])
 	}
 	return out
 }
@@ -85,9 +105,6 @@ func (in *Interp) findNS(name string, create bool) *namespace {
 		return in.globalNS.walk(segs, create)
 	}
 	if ns := in.cur.ns.walk(segs, false); ns != nil {
-		return ns
-	}
-	if ns := in.globalNS.walk(segs, false); ns != nil {
 		return ns
 	}
 	if create {
