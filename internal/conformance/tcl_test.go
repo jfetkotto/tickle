@@ -50,6 +50,9 @@ func TestTclSuite(t *testing.T) {
 	totalPass, totalFail := 0, 0
 	for _, f := range files {
 		name := filepath.Base(f)
+		if only := os.Getenv("TCL_FILE"); only != "" && name != only {
+			continue // development aid: TCL_FILE=scan.test go test -run TestTclSuite
+		}
 		text, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

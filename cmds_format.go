@@ -197,18 +197,6 @@ func formatString(f string, args []string) (string, error) {
 			} else {
 				wide = true
 			}
-		case 'I':
-			if i+2 < len(rs) && rs[i+1] == '6' && rs[i+2] == '4' {
-				i += 3
-				wide = true
-			} else if i+2 < len(rs) && rs[i+1] == '3' && rs[i+2] == '2' {
-				i += 3
-			} else {
-				i++
-			}
-		case 'q', 'j', 't', 'z':
-			i++
-			wide = true
 		case 'L':
 			i++
 			bigv = true
@@ -289,7 +277,7 @@ func formatString(f string, args []string) (string, error) {
 				if err != nil {
 					return "", err
 				}
-				l := int32(w)
+				l := w
 				if short {
 					s := int16(l)
 					neg, zeroV = s < 0, s == 0
@@ -298,8 +286,8 @@ func formatString(f string, args []string) (string, error) {
 					mag.Abs(mag)
 				} else {
 					neg, zeroV = l < 0, l == 0
-					bits = uint64(uint32(l))
-					mag = big.NewInt(int64(l))
+					bits = uint64(l)
+					mag = big.NewInt(l)
 					mag.Abs(mag)
 				}
 			}
@@ -320,13 +308,11 @@ func formatString(f string, args []string) (string, error) {
 			if hash || conv == 'p' {
 				switch conv {
 				case 'o':
-					sb.WriteString("0o")
+					sb.WriteString("0")
 				case 'p', 'x', 'X':
 					sb.WriteString("0x")
 				case 'b':
 					sb.WriteString("0b")
-				case 'd':
-					sb.WriteString("0d")
 				}
 			}
 			var digits string

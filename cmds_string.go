@@ -448,7 +448,7 @@ outer:
 	return sb.String()
 }
 
-var isClasses = []string{"alnum", "alpha", "ascii", "control", "boolean", "dict", "digit", "double", "entier", "false",
+var isClasses = []string{"alnum", "alpha", "ascii", "control", "boolean", "digit", "double", "entier", "false",
 	"graph", "integer", "list", "lower", "print", "punct", "space", "true", "upper", "wideinteger", "wordchar", "xdigit"}
 
 func isPunctRune(r rune) bool {
@@ -557,12 +557,9 @@ func (in *Interp) stringIs(a []string) (string, error) {
 		default:
 			result = class != "true"
 		}
-	case "dict", "list":
-		l, err := SplitList(s)
+	case "list":
+		_, err := SplitList(s)
 		ok := err == nil
-		if class == "dict" {
-			ok = ok && len(l)%2 == 0
-		}
 		result = ok
 		if !ok && hasFail {
 			failat = listFailIndex(s)

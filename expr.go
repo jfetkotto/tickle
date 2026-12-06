@@ -76,7 +76,11 @@ func exprErr(text, msg string, pos int) error {
 }
 
 func barewordErr(text, word string) error {
-	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...", word, text, word, word, word)
+	hint := ""
+	if invalidOctal(word) {
+		hint = " (invalid octal number?)"
+	}
+	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...%s", word, text, word, word, word, hint)
 }
 
 // parseExpr turns expression text into a tree.
@@ -124,11 +128,6 @@ func (p *exprParser) next() error {
 	for p.pos < len(s) {
 		if isTclSpace(s[p.pos]) {
 			p.pos++
-		} else if s[p.pos] == '#' {
-			// A comment runs to the end of the line and acts as white space.
-			for p.pos < len(s) && s[p.pos] != '\n' {
-				p.pos++
-			}
 		} else {
 			break
 		}
@@ -227,7 +226,7 @@ func (p *exprParser) next() error {
 			// bareword, unless those start one of the word operators.
 			rest := s[end:]
 			isOp := false
-			for _, op := range []string{"eq", "ne", "in", "ni", "lt", "le", "gt", "ge"} {
+			for _, op := range []string{"eq", "ne", "in", "ni"} {
 				if strings.HasPrefix(rest, op) && (len(rest) == 2 || !(rest[2] >= 'a' && rest[2] <= 'z' || rest[2] >= 'A' && rest[2] <= 'Z')) {
 					isOp = true
 				}
@@ -246,7 +245,7 @@ func (p *exprParser) next() error {
 			i++
 		}
 		word := s[p.pos:i]
-		for _, op := range [...]string{"eq", "ne", "in", "ni", "lt", "le", "gt", "ge"} {
+		for _, op := range [...]string{"eq", "ne", "in", "ni"} {
 			if strings.HasPrefix(word, op) && (len(word) == 2 || !(word[2] >= 'a' && word[2] <= 'z' || word[2] >= 'A' && word[2] <= 'Z')) {
 				i = p.pos + 2
 				word = op
@@ -301,12 +300,12 @@ func (p *exprParser) parseCond() (*exprNode, error) {
 var binLevels = [][]string{
 	{"||"}, {"&&"}, {"|"}, {"^"}, {"&"},
 	{"in", "ni"}, {"eq", "ne"}, {"==", "!="},
-	{"<", ">", "<=", ">=", "lt", "gt", "le", "ge"}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
+	{"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
 }
 
 func (p *exprParser) curBinOp(level int) (string, bool) {
 	for _, op := range binLevels[level] {
-		if p.isOp(op) || (p.tok.kind == tkIdent && p.tok.text == op && (op == "in" || op == "ni" || op == "eq" || op == "ne" || op == "lt" || op == "le" || op == "gt" || op == "ge")) {
+		if p.isOp(op) || (p.tok.kind == tkIdent && p.tok.text == op && (op == "in" || op == "ni" || op == "eq" || op == "ne")) {
 			return op, true
 		}
 	}
@@ -437,7 +436,7 @@ func (p *exprParser) parsePrimary() (*exprNode, error) {
 	case tkIdent:
 		name := t.text
 		switch name {
-		case "eq", "ne", "in", "ni", "lt", "le", "gt", "ge":
+		case "eq", "ne", "in", "ni":
 			return nil, exprErr(p.text, "missing operand", t.start)
 		}
 		// A function call: the name is followed by "(".
@@ -445,10 +444,6 @@ func (p *exprParser) parsePrimary() (*exprNode, error) {
 		for fp < len(p.text) {
 			if isTclSpace(p.text[fp]) {
 				fp++
-			} else if p.text[fp] == '#' {
-				for fp < len(p.text) && p.text[fp] != '\n' {
-					fp++
-				}
 			} else {
 				break
 			}
@@ -547,20 +542,46 @@ func (v val) number(op, side string) (num, error) {
 }
 
 // notNumber is the error for a value that an operator cannot use as a number.
-// A string that is a list of several elements is called a list, as in Tcl.
+// Tcl 8.6 names the kind of value, not the value, and not which side it was on.
 func notNumber(s, op, side string) error {
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		e := errorf("cannot use a list as %soperand of %q", side, op)
-		e.ErrorCode = "ARITH DOMAIN list"
-		return e
+	kind := "non-numeric string"
+	switch t := strings.TrimSpace(s); {
+	case t == "":
+		kind = "empty string"
+	case invalidOctal(t):
+		kind = "invalid octal number"
 	}
-	e := errorf("cannot use non-numeric string \"%s\" as %soperand of %q", s, side, op)
-	e.ErrorCode = "ARITH DOMAIN {non-numeric string}"
+	e := errorf("can't use %s as operand of %q", kind, op)
+	e.ErrorCode = "ARITH DOMAIN {" + kind + "}"
 	return e
 }
 
+// invalidOctal reports whether s is a leading-zero (or 0o) integer that has a
+// digit 8 or 9, which Tcl 8.6 calls an invalid octal number.
+func invalidOctal(s string) bool {
+	s = strings.TrimLeft(s, "+-")
+	switch {
+	case len(s) > 2 && (s[:2] == "0o" || s[:2] == "0O"):
+		s = s[2:]
+	case len(s) > 1 && s[0] == '0':
+		s = s[1:]
+	default:
+		return false
+	}
+	bad := false
+	for _, c := range []byte(s) {
+		if c < '0' || c > '9' {
+			return false
+		}
+		if c > '7' {
+			bad = true
+		}
+	}
+	return bad
+}
+
 func floatOperand(n num, op, side string) error {
-	e := errorf("cannot use floating-point value \"%s\" as %soperand of %q", n.String(), side, op)
+	e := errorf("can't use floating-point value as operand of %q", op)
 	e.ErrorCode = "ARITH DOMAIN {floating-point value}"
 	return e
 }
@@ -767,11 +788,7 @@ func (in *Interp) evalExpr(n *exprNode) (val, error) {
 func unaryOp(op string, a val) (val, error) {
 	if op == "!" || op == "~" {
 		if n, ok := a.tryNumber(); ok && n.k == kFloat && math.IsNaN(n.f) {
-			text := "NaN"
-			if !a.isNum {
-				text = a.s
-			}
-			ex := errorf("cannot use non-numeric floating-point value \"%s\" as operand of %q", text, op)
+			ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
 			ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
 			return val{}, ex
 		}
@@ -831,17 +848,6 @@ func binaryOp(op string, a, b val) (val, error) {
 		return boolVal(found == (op == "in")), nil
 	case "<", ">", "<=", ">=", "==", "!=":
 		return compareOp(op, a, b), nil
-	case "lt", "gt", "le", "ge":
-		c := strings.Compare(a.rep(), b.rep())
-		switch op {
-		case "lt":
-			return boolVal(c < 0), nil
-		case "gt":
-			return boolVal(c > 0), nil
-		case "le":
-			return boolVal(c <= 0), nil
-		}
-		return boolVal(c >= 0), nil
 	}
 	x, err := a.number(op, "left ")
 	if err != nil {
@@ -857,11 +863,7 @@ func binaryOp(op string, a, b val) (val, error) {
 		v    val
 	}{{x, "left ", a}, {y, "right ", b}} {
 		if o.n.k == kFloat && math.IsNaN(o.n.f) {
-			text := "NaN"
-			if !o.v.isNum {
-				text = o.v.s
-			}
-			ex := errorf("cannot use non-numeric floating-point value \"%s\" as %soperand of %q", text, o.side, op)
+			ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
 			ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
 			return val{}, ex
 		}
@@ -1128,7 +1130,11 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 		return val{}, errorf("invalid command name %q", "tcl::mathfunc::"+name)
 	}
 	if len(args) < fn.min {
-		return val{}, errorf("not enough arguments for math function %q", name)
+		prep := "for"
+		if name == "min" || name == "max" {
+			prep = "to" // Tcl 8.6 implements these as procs with their own wording
+		}
+		return val{}, errorf("not enough arguments %s math function %q", prep, name)
 	}
 	if fn.max >= 0 && len(args) > fn.max {
 		return val{}, errorf("too many arguments for math function %q", name)
@@ -1149,11 +1155,6 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	if name == "bool" {
 		b, err := args[0].boolean()
 		if err != nil {
-			if l, lerr := SplitList(args[0].String()); lerr == nil && len(l) > 1 {
-				ex := errorf("expected boolean value but got a list")
-				ex.ErrorCode = "TCL VALUE NUMBER"
-				return val{}, ex
-			}
 			ex := badBool(args[0].String())
 			ex.ErrorCode = "TCL VALUE NUMBER"
 			return val{}, ex
@@ -1183,11 +1184,7 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	for i, a := range args {
 		n, err := a.number(name, "")
 		if err != nil {
-			what := `"` + a.String() + `"`
-			if l, lerr := SplitList(a.String()); lerr == nil && len(l) > 1 {
-				what = "a list"
-			}
-			ex := errorf("expected %s but got %s", kind, what)
+			ex := errorf("expected %s but got \"%s\"", kind, a.String())
 			ex.ErrorCode = "TCL VALUE NUMBER"
 			return val{}, ex
 		}
@@ -1354,7 +1351,7 @@ func init() {
 		"hypot": {2, 2, false, func(a []num) (val, error) {
 			return numVal(floatNum(math.Hypot(a[0].float(), a[1].float()))), nil
 		}},
-		"int":  {1, 1, false, func(a []num) (val, error) { return toInt(a) }},
+		"int":  {1, 1, false, toWide},
 		"wide": {1, 1, false, toWide},
 		"isqrt": {1, 1, false, func(a []num) (val, error) {
 			n := a[0]
@@ -1565,7 +1562,7 @@ func registerMathOps(in *Interp) {
 			return v.String(), err
 		})
 	}
-	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq", "lt", "le", "gt", "ge"} {
+	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq"} {
 		op := op
 		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
 			a := c.Args[1:]
@@ -1592,13 +1589,9 @@ func isNumberWord(w string) bool {
 	return ok
 }
 
-// badBool is the error for a value that is not a boolean. A string that is
-// a list of several elements is reported as "a list".
+// badBool is the error for a value that is not a boolean.
 func badBool(s string) *Exception {
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		return errorf("expected boolean value but got a list")
-	}
-	return errorf("expected boolean value but got %q", s)
+	return errorf("expected boolean value but got \"%s\"", s)
 }
 
 // literalCmdWord reports whether the command name of c was a literal word, as

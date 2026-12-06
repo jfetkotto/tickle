@@ -114,10 +114,7 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	} else if ok {
 		n, ok := parseNumber(s)
 		if !ok || !n.isInt() {
-			if l, lerr := SplitList(s); lerr == nil && len(l) > 1 {
-				return "", errorf("expected integer but got a list")
-			}
-			return "", errorf("expected integer but got %q", s)
+			return "", expectedInt(s)
 		}
 		cur = n
 	}
@@ -131,27 +128,16 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	return r, nil
 }
 
-// expectedInt is the error for a value that is not an integer. A string that
-// is a list of several elements is called a list, as in Tcl.
+// expectedInt is the error for a value that is not an integer.
 func expectedInt(s string) *Exception {
-	what := fmt.Sprintf("%q", s)
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		what = "a list"
-	} else {
-		what = `"` + s + `"`
-	}
-	e := errorf("expected integer but got %s", what)
+	e := errorf("expected integer but got \"%s\"", s)
 	e.ErrorCode = "TCL VALUE NUMBER"
 	return e
 }
 
 // expectedFloat is the error for a value that is not a number.
 func expectedFloat(s string) *Exception {
-	what := `"` + s + `"`
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		what = "a list"
-	}
-	e := errorf("expected floating-point number but got %s", what)
+	e := errorf("expected floating-point number but got \"%s\"", s)
 	e.ErrorCode = "TCL VALUE NUMBER"
 	return e
 }
