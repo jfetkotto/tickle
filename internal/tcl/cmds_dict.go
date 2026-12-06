@@ -326,6 +326,9 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 			r, err := in.evalBody(c, 4)
 			if err != nil {
 				if e, ok := err.(*Exception); ok {
+					if e.Code == CodeError {
+						addContext(err, "%q body line %d", "dict "+sub, e.Line)
+					}
 					if e.Code == CodeBreak {
 						break
 					}
@@ -379,6 +382,9 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 				_ = in.SetVar(vars[1], d.vals[k])
 				r, err := in.evalBody(c, 5)
 				if err != nil {
+					if e, ok := err.(*Exception); ok && e.Code == CodeError {
+						addContext(err, "%q script line %d", "dict filter", e.Line)
+					}
 					return "", err
 				}
 				if b, ok := parseBool(r); ok && b {

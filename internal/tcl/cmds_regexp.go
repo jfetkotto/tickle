@@ -491,10 +491,17 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 				return "", errorf("no body specified for pattern %q", rest[j-2])
 			}
 		}
+		var res string
+		var err error
 		if bodyBase >= 0 {
-			return in.evalBody(c, bodyBase+j)
+			res, err = in.evalBody(c, bodyBase+j)
+		} else {
+			res, err = in.Eval(rest[j])
 		}
-		return in.Eval(rest[j])
+		if e, ok := err.(*Exception); ok && e.Code == CodeError {
+			addContext(err, "%q arm line %d", rest[i], e.Line)
+		}
+		return res, err
 	}
 	return "", nil
 }

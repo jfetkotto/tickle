@@ -85,7 +85,7 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	if len(c.Args) == 3 {
 		n, ok := parseNumber(c.Args[2])
 		if !ok || !n.isInt() {
-			return "", errorf("expected integer but got %q", c.Args[2])
+			return "", addContext(expectedInt(c.Args[2]), "reading increment")
 		}
 		inc = n
 	}
@@ -106,6 +106,20 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	return r, nil
+}
+
+// expectedInt is the error for a value that is not an integer. A string that
+// is a list of several elements is called a list, as in Tcl.
+func expectedInt(s string) *Exception {
+	what := fmt.Sprintf("%q", s)
+	if l, err := SplitList(s); err == nil && len(l) > 1 {
+		what = "a list"
+	} else {
+		what = `"` + s + `"`
+	}
+	e := errorf("expected integer but got %s", what)
+	e.ErrorCode = "TCL VALUE NUMBER"
+	return e
 }
 
 func cmdAppend(in *Interp, c *Call) (string, error) {
@@ -181,7 +195,7 @@ func cmdIf(in *Interp, c *Call) (string, error) {
 }
 
 // loopBody evaluates a loop body and says what the loop should do next.
-func (in *Interp) loopBody(c *Call, i int) (stop bool, err error) {
+func (in *Interp) loopBody(c *Call, i int, name string) (stop bool, err error) {
 	if err := in.tick(); err != nil {
 		return true, err
 	}
@@ -196,6 +210,9 @@ func (in *Interp) loopBody(c *Call, i int) (stop bool, err error) {
 		case CodeContinue:
 			return false, nil
 		}
+	}
+	if e, ok := err.(*Exception); ok && e.Code == CodeError && !c.inline {
+		addContext(err, "%q body line %d", name, e.Line)
 	}
 	return true, err
 }
@@ -212,7 +229,7 @@ func cmdWhile(in *Interp, c *Call) (string, error) {
 		if !ok {
 			return "", nil
 		}
-		stop, err := in.loopBody(c, 2)
+		stop, err := in.loopBody(c, 2, "while")
 		if err != nil || stop {
 			return "", err
 		}
@@ -224,7 +241,7 @@ func cmdFor(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	if _, err := in.evalBody(c, 1); err != nil {
-		return "", err
+		return "", c.context(err, `"for" initial command`)
 	}
 	for {
 		ok, err := in.ExprBool(c.Args[2])
@@ -234,7 +251,7 @@ func cmdFor(in *Interp, c *Call) (string, error) {
 		if !ok {
 			return "", nil
 		}
-		stop, err := in.loopBody(c, 4)
+		stop, err := in.loopBody(c, 4, "for")
 		if err != nil || stop {
 			return "", err
 		}
@@ -242,7 +259,7 @@ func cmdFor(in *Interp, c *Call) (string, error) {
 			if e, ok := err.(*Exception); ok && e.Code == CodeBreak {
 				return "", nil
 			}
-			return "", err
+			return "", c.context(err, `"for" loop-end command`)
 		}
 	}
 }
@@ -283,11 +300,11 @@ func cmdForeach(in *Interp, c *Call) (string, error) {
 					val = g.items[idx]
 				}
 				if err := in.SetVar(v, val); err != nil {
-					return "", err
+					return "", addContext(err, "setting foreach loop variable %q", v)
 				}
 			}
 		}
-		stop, err := in.loopBody(c, last)
+		stop, err := in.loopBody(c, last, "foreach")
 		if err != nil || stop {
 			return "", err
 		}
@@ -408,7 +425,7 @@ func cmdError(in *Interp, c *Call) (string, error) {
 	}
 	e := &Exception{Code: CodeError, Value: c.Args[1], ErrorCode: "NONE"}
 	if len(c.Args) > 2 {
-		e.ErrorInfo = c.Args[2]
+		e.setInfo(c.Args[2])
 	}
 	if len(c.Args) > 3 {
 		e.ErrorCode = c.Args[3]
@@ -562,7 +579,13 @@ func cmdUplevel(in *Interp, c *Call) (string, error) {
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
-	return in.Eval(concatArgs(args))
+	r, err := in.Eval(concatArgs(args))
+	if err != nil {
+		if e, ok := err.(*Exception); ok && e.Code == CodeError {
+			addContext(err, `"uplevel" body line %d`, e.Line)
+		}
+	}
+	return r, err
 }
 
 // concatArgs is concat: elements joined by single spaces, each trimmed.
@@ -583,10 +606,15 @@ func cmdEval(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("eval arg ?arg ...?")
 	}
-	if len(c.Args) == 2 {
-		return in.Eval(c.Args[1])
+	text := c.Args[1]
+	if len(c.Args) > 2 {
+		text = concatArgs(c.Args[1:])
 	}
-	return in.Eval(concatArgs(c.Args[1:]))
+	r, err := in.Eval(text)
+	if e, ok := err.(*Exception); ok && e.Code == CodeError {
+		addContext(err, `"eval" body line %d`, e.Line)
+	}
+	return r, err
 }
 
 func cmdPuts(in *Interp, c *Call) (string, error) {
@@ -799,9 +827,19 @@ func (in *Interp) setErrorGlobals(msg string, opts []string) {
 	for i := 0; i+1 < len(opts); i += 2 {
 		switch opts[i] {
 		case "-errorcode":
-			in.globalNS.vars["errorCode"] = &variable{val: opts[i+1], defined: true}
+			in.setGlobal("errorCode", opts[i+1])
 		case "-errorinfo":
-			in.globalNS.vars["errorInfo"] = &variable{val: opts[i+1], defined: true}
+			in.setGlobal("errorInfo", opts[i+1])
 		}
 	}
+}
+
+// setGlobal sets a global scalar in place, so a "global" link to it still sees
+// the new value.
+func (in *Interp) setGlobal(name, val string) {
+	if v, ok := in.globalNS.vars[name]; ok && !v.isArray {
+		v.val, v.defined = val, true
+		return
+	}
+	in.globalNS.vars[name] = &variable{val: val, defined: true}
 }

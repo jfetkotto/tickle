@@ -194,13 +194,16 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	r, err := in.evalScript(s)
+	r, err := in.evalScriptUnit(s)
 	if err == nil {
 		return r, nil
 	}
 	e, ok := err.(*Exception)
 	if !ok {
 		return r, err
+	}
+	if e.Code == CodeError {
+		addContext(e, "procedure %q line %d", f.args[0], e.Line)
 	}
 	switch e.Code {
 	case CodeReturn:
@@ -212,14 +215,21 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 		case CodeOK:
 			return e.Value, nil
 		case CodeError:
-			return "", &Exception{Code: CodeError, Value: e.Value, ErrorCode: e.ErrorCode, ErrorInfo: e.ErrorInfo, Pos: e.Pos}
+			ne := &Exception{Code: CodeError, Value: e.Value, ErrorCode: e.ErrorCode, Pos: e.Pos}
+			ne.setInfo(e.ErrorInfo)
+			return "", ne
 		default:
 			return "", &Exception{Code: e.ReturnCode, Value: e.Value}
 		}
-	case CodeBreak:
-		return "", errorf(`invoked "break" outside of a loop`)
-	case CodeContinue:
-		return "", errorf(`invoked "continue" outside of a loop`)
+	case CodeBreak, CodeContinue:
+		word := "break"
+		if e.Code == CodeContinue {
+			word = "continue"
+		}
+		ne := errorf(`invoked "%s" outside of a loop`, word)
+		ne.started = true
+		ne.ErrorInfo = ne.Value
+		return "", addContext(ne, "procedure %q line 1", f.args[0])
 	}
 	return r, err
 }

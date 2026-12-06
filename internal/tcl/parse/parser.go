@@ -39,6 +39,7 @@ func ParseAt(file, text string, line, character int) (s *Script, ds []diag.Diagn
 		}
 	}()
 	s = p.script(false)
+	s.BaseLine = line
 	return s, p.diags
 }
 
@@ -96,7 +97,7 @@ func isBlank(c byte) bool {
 // script parses commands until the end of the text or, when inBracket, until
 // the "]" that closes a command substitution (left unconsumed).
 func (p *parser) script(inBracket bool) *Script {
-	s := &Script{}
+	s := &Script{BaseLine: p.baseLine}
 	start := p.pos
 	for {
 		p.skipSeparators()
@@ -155,6 +156,7 @@ func (p *parser) skipComment() {
 func (p *parser) command(inBracket bool) *Command {
 	start := p.pos
 	c := &Command{}
+	last := start
 	for {
 		p.skipBlanks()
 		if p.eof() {
@@ -173,8 +175,13 @@ func (p *parser) command(inBracket bool) *Command {
 			// Defensive: a word must consume input or we would loop forever.
 			p.pos++
 		}
+		last = p.pos
 	}
 	c.Pos = p.position(start, p.pos)
+	if last > len(p.src) {
+		last = len(p.src)
+	}
+	c.Text = p.src[start:last]
 	if len(c.Words) == 0 {
 		return nil
 	}

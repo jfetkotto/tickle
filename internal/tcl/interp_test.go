@@ -97,6 +97,13 @@ var differential = []string{
 	`expr {1 lt 2}`, `expr {"a" lt "b"}`, `expr {2 ge 10}`, `expr {"2" ge "10"}`, `expr {1 gt 0}`, `expr {1 le 1}`, `expr {lt}`, `expr {1 lt}`,
 	`expr 4.9406564584124654e-324`, `expr 2.4703282292062327e-324`, `expr 2.47032822920623e-324`, `expr 1e-324`, `::tcl::mathfunc::abs 1e-324`, `expr {sqrt("1[string repeat 0 616]") == 1e308}`,
 	`::tcl::mathfunc::abs gorp`, `::tcl::mathfunc::int {1 2}`, `::tcl::mathfunc::double gorp`, `::tcl::mathfunc::round gorp`, `::tcl::mathfunc::ceil {1 2}`, `::tcl::mathfunc::bool gorp`, `::tcl::mathfunc::bool {1 2}`, `::tcl::mathfunc::isinf gorp`, `::tcl::mathfunc::max gorp`, `::tcl::mathfunc::hypot gorp 1`, `::tcl::mathfunc::abs gorp 1`,
+	// errorInfo
+	`catch {set x $nosuch} m; set ::errorInfo`, `catch {set} m; set ::errorInfo`, `proc p {} {set x $nosuch}; catch p m; set ::errorInfo`, `proc p {} {\n  set a 1\n  set x $nosuch\n}; catch p m; set ::errorInfo`,
+	`set z for; catch {$z {set i 0} {$i<3} {incr i} {error boom}} m; set ::errorInfo`, `set z while; catch {$z 1 {error boom}} m; set ::errorInfo`, `set z foreach; catch {$z a {1 2} {error boom}} m; set ::errorInfo`, `catch {eval {error boom}} m; set ::errorInfo`,
+	`catch {eval "set a 1\nerror boom"} m; set ::errorInfo`, `catch {uplevel 0 {error boom}} m; set ::errorInfo`, `proc p {} {error boom}; proc q {} {p}; catch q m; set ::errorInfo`, `set z set; catch {$z x [error boom]} m; set ::errorInfo`,
+	`catch {error msg myinfo} m; set ::errorInfo`, `catch {error msg {} {A B}} m; list $::errorInfo $::errorCode`, `set z if; catch {$z 1 {error boom}} m; set ::errorInfo`, `set z for; catch {$z {error a} {1} {} {}} m; set ::errorInfo`, `set z for; catch {$z {set i 0} {$i<2} {error x} {}} m; set ::errorInfo`,
+	`set x 1; catch {incr x 1a} m; set ::errorInfo`, `catch {error [string repeat x 200]} m; catch {set [string repeat y 200]} m; set ::errorInfo`, `catch {string repeat} m; set ::errorInfo`,
+	`catch {error boom} m o; dict get $o -errorinfo`, `catch {error boom} m o; dict get $o -errorline`, `proc p {} {\n\n error boom}; catch p m o; dict get $o -errorline`,
 	// binary
 	`binary format c 65`, `binary format s 1`, `binary format S 1`, `binary format i 1`, `binary format I 258`, `binary format w 1`, `binary format W 1`,
 	`binary format a3 xy`, `binary format A5 xy`, `binary format a* hello`, `binary format b8 10101010`, `binary format B8 10101010`, `binary format h2 1f`, `binary format H2 1f`,

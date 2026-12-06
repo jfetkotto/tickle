@@ -5,6 +5,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jfetkotto/upfparse/diag"
 	"github.com/jfetkotto/upfparse/internal/tcl/parse"
@@ -36,6 +37,17 @@ type Exception struct {
 	Level      int
 	ErrorCode  string
 	ErrorInfo  string
+	// Line is the line, within the innermost script being run, of the command
+	// the error came from. Loops and procedures use it in their trace lines.
+	Line int
+	// started is set once errorInfo is in progress (Tcl's ERR_IN_PROGRESS),
+	// and skipLog when the next command to see the error must not log itself
+	// (ERR_ALREADY_LOGGED), as after "error msg info".
+	started, skipLog bool
+	// loggedUnit is the unit (see Interp.unit) in which a command has already
+	// been recorded for this error, so commands compiled into the same unit
+	// do not record it again.
+	loggedUnit int
 	// Pos is where an error was raised, when known.
 	Pos diag.Position
 }
@@ -63,6 +75,9 @@ type Call struct {
 	Cmd *parse.Command
 	// Pos is the position of the command in its file.
 	Pos diag.Position
+	// inline is true for a command Tcl compiles into its caller's bytecode, so
+	// scripts it runs belong to the caller's unit for error traces.
+	inline bool
 	// expanded is true when a {*} word means Args no longer line up with the
 	// words of Cmd.
 	expanded bool
@@ -131,6 +146,13 @@ type param struct {
 
 // Interp is a Tcl interpreter. It is not safe for concurrent use.
 type Interp struct {
+	// unit identifies the compiled unit being run (a procedure body, or the
+	// script of eval, uplevel and the like), and unitBase the line it started
+	// on. Error traces record each failing command once per unit.
+	unit, nextUnit, unitBase int
+	// lastLine is the line of the error logged most recently.
+	lastLine int
+
 	opts     Options
 	cmds     map[string]*command
 	global   *frame
@@ -235,7 +257,7 @@ func (in *Interp) Eval(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return in.evalScript(s)
+	return in.evalScriptUnit(s)
 }
 
 // Run evaluates text as a top-level script: a return that reaches the top
@@ -279,7 +301,7 @@ func (in *Interp) EvalFile(file, text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return in.evalScript(s)
+	return in.evalScriptUnit(s)
 }
 
 // Result is the result of the last command, as Tcl's interp result.
@@ -349,6 +371,19 @@ func (in *Interp) evalBody(c *Call, i int) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if c.inline {
+		return in.evalScript(s)
+	}
+	return in.evalScriptUnit(s)
+}
+
+// evalScriptUnit runs s as a unit of its own.
+func (in *Interp) evalScriptUnit(s *parse.Script) (string, error) {
+	su, sb := in.unit, in.unitBase
+	in.nextUnit++
+	in.unit, in.unitBase = in.nextUnit, s.BaseLine
+	in.lastLine = 1
+	defer func() { in.unit, in.unitBase = su, sb }()
 	return in.evalScript(s)
 }
 
@@ -367,6 +402,85 @@ func (in *Interp) evalScript(s *parse.Script) (string, error) {
 		result = r
 	}
 	return result, nil
+}
+
+// setInfo installs an explicit errorInfo, as "error" and "return -errorinfo"
+// do: it is used as is, and the command that supplied it is not logged.
+func (e *Exception) setInfo(info string) {
+	e.ErrorInfo = info
+	if info != "" {
+		e.started, e.skipLog = true, true
+	}
+}
+
+// addInfo appends a line to the error's errorInfo, starting it with the
+// message first if nothing has been recorded yet.
+func (e *Exception) addInfo(text string) {
+	if !e.started {
+		e.started = true
+		if e.ErrorInfo == "" {
+			e.ErrorInfo = e.Value
+		}
+	}
+	e.ErrorInfo += text
+}
+
+// logCommand records the command an error passed through, once per unit: the
+// first one as "while executing", the ones around it as "invoked from
+// within". line is the command's line in the file, for the trace of a
+// procedure or loop that contains it.
+func (in *Interp) logCommand(err error, text string, line int) {
+	e, ok := err.(*Exception)
+	if !ok || e.Code != CodeError || e.loggedUnit == in.unit && in.unit != 0 {
+		return
+	}
+	e.loggedUnit = in.unit
+	if e.skipLog {
+		// An explicit errorInfo keeps the line of the error it was copied from.
+		e.Line = in.lastLine
+	} else {
+		e.Line = line - in.unitBase + 1
+		in.lastLine = e.Line
+	}
+	in.appendCommand(e, text)
+}
+
+func (in *Interp) appendCommand(e *Exception, text string) {
+	if e.skipLog {
+		e.skipLog = false
+		return
+	}
+	const limit = 153
+	if len(text) > limit {
+		cut := limit - 3
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut] + "..."
+	}
+	lead := "invoked from within"
+	if !e.started {
+		lead = "while executing"
+	}
+	e.addInfo("\n    " + lead + "\n\"" + text + "\"")
+}
+
+// context adds a context line to err unless the command is compiled inline,
+// where Tcl records none.
+func (c *Call) context(err error, format string, args ...any) error {
+	if c.inline {
+		return err
+	}
+	return addContext(err, format, args...)
+}
+
+// addContext appends a parenthesised context line, such as
+// ("for" body line 2), to a running error.
+func addContext(err error, format string, args ...any) error {
+	if e, ok := err.(*Exception); ok && e.Code == CodeError {
+		e.addInfo("\n    (" + fmt.Sprintf(strings.ReplaceAll(format, "%q", `"%s"`), args...) + ")")
+	}
+	return err
 }
 
 // tick counts one unit of work against MaxSteps. Commands and loop
@@ -388,12 +502,14 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 	for _, w := range cmd.Words {
 		v, err := in.evalWord(w)
 		if err != nil {
+			in.logCommand(err, cmd.Text, cmd.Pos.Line)
 			return "", in.annotate(err, cmd)
 		}
 		if w.Expand {
 			expanded = true
 			elems, lerr := SplitList(v)
 			if lerr != nil {
+				in.logCommand(lerr, cmd.Text, cmd.Pos.Line)
 				return "", in.annotate(lerr, cmd)
 			}
 			args = append(args, elems...)
@@ -405,8 +521,14 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 		return "", nil
 	}
 	call := &Call{Args: args, Cmd: cmd, Pos: cmd.Pos, expanded: expanded}
+	if w := cmd.Words[0]; w.Kind == parse.Bare && len(w.Parts) == 1 {
+		if _, lit := w.Parts[0].(*parse.Literal); lit && inlineCmds[args[0]] {
+			call.inline = true
+		}
+	}
 	r, err := in.invoke(call)
 	if err != nil {
+		in.logCommand(err, cmd.Text, cmd.Pos.Line)
 		return r, in.annotate(err, cmd)
 	}
 	in.lastResult = r
@@ -423,7 +545,14 @@ func (in *Interp) annotate(err error, cmd *parse.Command) error {
 
 // Call invokes a command by name from Go.
 func (in *Interp) Call(args ...string) (string, error) {
-	return in.invoke(&Call{Args: args})
+	r, err := in.invoke(&Call{Args: args})
+	if e, ok := err.(*Exception); ok && e.Code == CodeError {
+		// A command run from Go is logged on its own, as Tcl_EvalObjv does;
+		// the command around it records itself afterwards.
+		in.appendCommand(e, JoinList(args))
+		e.loggedUnit = 0
+	}
+	return r, err
 }
 
 func (in *Interp) invoke(c *Call) (string, error) {
@@ -494,4 +623,13 @@ func (in *Interp) evalPart(p parse.Part) (string, error) {
 		return in.evalParts(p.Parts)
 	}
 	return "", nil
+}
+
+// inlineCmds are the commands that run a script and that Tcl compiles into
+// the bytecode of the script containing them when written literally. The
+// scripts they run share their caller's unit, so an error there is recorded
+// once, at the command that failed.
+var inlineCmds = map[string]bool{
+	"if": true, "for": true, "while": true, "foreach": true, "lmap": true,
+	"catch": true, "try": true,
 }

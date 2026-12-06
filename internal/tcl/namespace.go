@@ -403,10 +403,17 @@ func (in *Interp) evalInNS(ns *namespace, c *Call, i int) (string, error) {
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
+	var r string
+	var err error
 	if i == len(c.Args)-1 {
-		return in.evalBody(c, i)
+		r, err = in.evalBody(c, i)
+	} else {
+		r, err = in.Eval(concatArgs(c.Args[i:]))
 	}
-	return in.Eval(concatArgs(c.Args[i:]))
+	if e, ok := err.(*Exception); ok && e.Code == CodeError && c.Args[1] == "eval" {
+		addContext(err, "in namespace eval %q script line %d", ns.name, e.Line)
+	}
+	return r, err
 }
 
 func (in *Interp) runInNS(ns *namespace, script string) (string, error) {

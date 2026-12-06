@@ -22,6 +22,9 @@ import (
 type Script struct {
 	Commands []*Command
 	Pos      diag.Position
+	// BaseLine is the zero-based line the text began on, so a command's line
+	// within its own script is Pos.Line - BaseLine + 1.
+	BaseLine int
 }
 
 // Command is one command: its words, the first of which is the command name.
@@ -29,6 +32,8 @@ type Script struct {
 type Command struct {
 	Words []*Word
 	Pos   diag.Position
+	// Text is the command as written, from its first word to its last.
+	Text string
 }
 
 // WordKind says how a word was written, which decides what substitution
