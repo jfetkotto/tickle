@@ -89,9 +89,10 @@ type ooDef struct {
 	obj     *ooObject
 	cls     *ooClass // nil for objdefine
 	object  bool
-	prefix  string // the command words an error message starts with
-	priv    bool   // inside a "private" block
-	selfDef bool   // made by "self" in a class definition
+	prefix  string     // the command words an error message starts with
+	priv    bool       // inside a "private" block
+	ns      *namespace // the namespace oo::define was called from
+	selfDef bool       // made by "self" in a class definition
 }
 
 func (d *ooDef) wrong(usage string) error { return wrongArgs(d.prefix + usage) }

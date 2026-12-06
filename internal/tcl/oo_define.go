@@ -56,7 +56,11 @@ func (in *Interp) ooDefineRun(d *ooDef, run func() (string, error)) (string, err
 	if d.object {
 		ns = st.objNS
 	}
-	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true, def: d}
+	if d.ns == nil {
+		d.ns = in.cur.ns
+	}
+	_ = ns
+	f := &frame{vars: map[string]*variable{}, level: in.cur.level + 1, caller: in.cur, ns: d.ns, def: d}
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
@@ -94,7 +98,7 @@ func (in *Interp) ooDefineEntry(obj bool, c *Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	d := &ooDef{obj: o, object: obj}
+	d := &ooDef{obj: o, object: obj, ns: in.cur.ns}
 	if len(c.Args) > 3 {
 		d.prefix = cmd + " " + c.Args[1] + " "
 	}

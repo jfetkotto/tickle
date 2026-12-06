@@ -58,7 +58,7 @@ oo::define ::oo::Slot {
         next {*}$args
     }
     export -set -append -appendifnew -clear -prepend -remove
-    unexport unknown destroy
+    unexport unknown destroy --default-operation
 }
 `
 
@@ -229,7 +229,24 @@ func (in *Interp) registerOOSlots() {
 			}
 			return "", impl.set(in, d, l)
 		}}
-		o.methods["--default-operation"] = &ooMethod{name: "--default-operation", ownerO: o, kind: "forward", forward: []string{"my", "-set"}}
+		if impl.resolver {
+			o.methods["Resolve"] = &ooMethod{name: "Resolve", ownerO: o, kind: "method", builtin: func(in *Interp, cc *ooCall, args []string) (string, error) {
+				if len(args) != 1 {
+					return "", wrongArgs(cc.disp() + " Resolve list")
+				}
+				d, err := in.ooCurDef()
+				if err != nil {
+					return "", err
+				}
+				if cmd, _, ok := in.findCmdIn(d.ns, args[0]); ok {
+					if cmd = in.followImport(cmd); cmd != nil && cmd.ooObj != nil {
+						return cmd.ooObj.name, nil
+					}
+				}
+				return args[0], nil
+			}}
+			o.methods["--default-operation"] = &ooMethod{name: "--default-operation", ownerO: o, kind: "forward", forward: []string{"my", "-set"}}
+		}
 	}
 	install(in.oo.defNS, mixin)
 	install(in.oo.defNS, filter)

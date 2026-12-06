@@ -258,3 +258,11 @@ func (ns *namespace) lookupOrCreate(name string) *variable {
 	}
 	return v
 }
+
+// findCmdIn looks a command up as if the current frame were in namespace ns.
+func (in *Interp) findCmdIn(ns *namespace, name string) (*command, string, bool) {
+	saved := in.cur.ns
+	in.cur.ns = ns
+	defer func() { in.cur.ns = saved }()
+	return in.findCmd(name)
+}

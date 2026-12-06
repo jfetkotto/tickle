@@ -801,23 +801,32 @@ func (in *Interp) Call(args ...string) (string, error) {
 func (in *Interp) invoke(c *Call) (string, error) {
 	name := c.Args[0]
 	cmd, _, ok := in.findCmd(name)
+	if df := in.cur.def; df != nil && !strings.HasPrefix(name, "::") {
+		// A definition script finds the definition commands first, and
+		// accepts a unique abbreviation of one.
+		ns := in.oo.defNS
+		if df.object {
+			ns = in.oo.objNS
+		}
+		pre := ns.prefix()
+		if c2, hit := in.cmds[pre+name]; hit {
+			cmd, ok = c2, true
+		} else if !ok {
+			var cand *command
+			n := 0
+			for k, v := range in.cmds {
+				if strings.HasPrefix(k, pre+name) && !strings.Contains(k[len(pre):], "::") {
+					cand, n = v, n+1
+				}
+			}
+			if n == 1 {
+				cmd, ok = cand, true
+			}
+		}
+	}
 	if fc := in.forceCmd; fc != nil {
 		in.forceCmd = nil
 		cmd, ok = fc, true
-	}
-	if !ok && in.oo != nil && (in.cur.ns == in.oo.defNS || in.cur.ns == in.oo.objNS) {
-		// Definition commands may be abbreviated to a unique prefix.
-		pre := in.cur.ns.prefix() + name
-		var hit *command
-		n := 0
-		for k, v := range in.cmds {
-			if strings.HasPrefix(k, pre) && !strings.Contains(k[len(in.cur.ns.prefix()):], "::") {
-				hit, n = v, n+1
-			}
-		}
-		if n == 1 {
-			cmd, ok = hit, true
-		}
 	}
 	if !ok && in.cur.ns.dead && !strings.HasPrefix(name, "::") {
 		e := errorf("namespace %q not found", in.cur.ns.name)
