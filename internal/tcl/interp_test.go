@@ -1,0 +1,126 @@
+package tcl
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"testing"
+)
+
+// run evaluates script and returns "<code> <result>" the way
+// "catch {script} r; puts \"$c $r\"" would print it.
+func run(script string) string {
+	in := New(Options{})
+	r, err := in.Run(script)
+	if err != nil {
+		if e, ok := err.(*Exception); ok {
+			return itoa(int(e.Code)) + " " + e.Value
+		}
+		return "1 " + err.Error()
+	}
+	return "0 " + r
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
+
+// differential scripts: each is run in tclsh and here and the results compared.
+var differential = []string{
+	// expr: arithmetic and typing
+	`expr {1+2*3}`, `expr {(1+2)*3}`, `expr {10/3}`, `expr {-10/3}`, `expr {10%3}`, `expr {-10%3}`, `expr {10%-3}`,
+	`expr {10/3.0}`, `expr {2**10}`, `expr {2**-1}`, `expr {2**0.5}`, `expr {-2**2}`, `expr {2**3**2}`,
+	`expr {9223372036854775807+1}`, `expr {-9223372036854775808-1}`, `expr {9223372036854775807*2}`,
+	`expr {1<<62}`, `expr {1<<64}`, `expr {-1>>1}`, `expr {5&3}`, `expr {5|3}`, `expr {5^3}`, `expr {~5}`,
+	`expr {1.5+1}`, `expr {1e3}`, `expr {1e20}`, `expr {1e-5}`, `expr {0.1+0.2}`, `expr {1.0}`, `expr {100.0/3}`,
+	`expr {0x10+0b11+0o17}`, `expr {010}`, `expr {1_000+1}`, `expr {3 == 3.0}`, `expr {"a" < "b"}`, `expr {"abc" eq "abc"}`,
+	`expr {1 ? "y" : "n"}`, `expr {0 ? 1 : 2}`, `expr {1 && 0}`, `expr {1 || 0}`, `expr {!1}`, `expr {!0}`, `expr {true && yes}`,
+	`expr {abs(-3)}`, `expr {abs(-3.5)}`, `expr {int(3.9)}`, `expr {int(-3.9)}`, `expr {round(2.5)}`, `expr {round(-2.5)}`,
+	`expr {floor(2.5)}`, `expr {ceil(2.1)}`, `expr {sqrt(16)}`, `expr {double(3)}`, `expr {max(1,5,3)}`, `expr {min(2.5,1)}`,
+	`expr {pow(2,3)}`, `expr {fmod(7,3)}`, `expr {hypot(3,4)}`, `expr {isqrt(17)}`, `expr {bool(3)}`,
+	`expr {1/0}`, `expr {1%0}`, `expr {1.0/0}`, `expr {"a"+1}`, `expr {""+1}`, `expr {1 +}`, `expr {(1}`, `expr {1 2}`,
+	`expr {3 in {1 2 3}}`, `expr {4 ni {1 2 3}}`, `expr {"a b" in {{a b} c}}`, `expr {1 < 2 && 2 < 3}`, `expr {5 > 3 > 1}`,
+	`set a 5; expr {$a * 2}`, `set a(x) 3; expr {$a(x) + 1}`, `expr {[string length abc] + 1}`, `expr {"1" + "2"}`,
+	`expr 1+2`, `expr 1 + 2`, `expr {2 * (3 + 4)}`, `expr {1.5e2}`, `expr {.5}`, `expr {5.}`, `expr {1e400}`, `expr {-0.0}`,
+	// set, unset, incr, append
+	`set x 1`, `set x`, `unset x`, `set x 1; unset x; set x`, `incr x`, `set x 5; incr x; incr x 10; incr x -3`, `set x abc; incr x`,
+	`append x a b c; append x d`, `set a(1) x; set a(2) y; set a(1)`, `set a(1) x; set a`, `set a x; set a(1) y`,
+	`set a(1) x; unset a(1); info exists a(1)`, `info exists nope`, `unset nope`, `unset -nocomplain nope`,
+	// control flow
+	`if {1} {set r a} else {set r b}`, `if {0} {set r a} elseif {1} {set r c} else {set r b}`, `if {0} {set r a}`,
+	`if 1 then {set r a}`, `if {"yes"} {set r 1}`, `if {"maybe"} {set r 1}`,
+	`set i 0; while {$i < 5} {incr i}; set i`, `set s 0; for {set i 0} {$i < 5} {incr i} {incr s $i}; set s`,
+	`set s ""; foreach x {a b c} {append s $x}; set s`, `set s ""; foreach {a b} {1 2 3 4 5} {append s "$a-$b,"}; set s`,
+	`set s ""; foreach a {1 2} b {x y z} {append s "$a$b "}; set s`,
+	`set i 0; while 1 {incr i; if {$i > 3} break}; set i`, `set s ""; foreach x {1 2 3 4} {if {$x == 2} continue; append s $x}; set s`,
+	`break`, `continue`, `return 5`, `catch {error boom} m; set m`, `catch {error boom}`, `catch {set zz} m; set m`,
+	`catch {return -code error oops} m; set m`, `catch {break}`, `catch {continue}`, `catch {return x}`, `catch {expr {1+}} m; set m`,
+	`error "a b"`, `catch {nosuchcmd 1 2} m; set m`,
+	// proc
+	`proc f {a b} {expr {$a+$b}}; f 1 2`, `proc f {a {b 10}} {expr {$a+$b}}; f 1`, `proc f {a {b 10}} {expr {$a+$b}}; f 1 2`,
+	`proc f {a} {return $a}; f`, `proc f {a} {return $a}; f 1 2`, `proc f args {llength $args}; f 1 2 3`, `proc f {a args} {list $a $args}; f 1 2 3`,
+	`proc f {} {return 5; set x 1}; f`, `proc f {} {set x 1}; f`, `proc f {} {global g; set g 7}; f; set g`,
+	`proc fact {n} {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n-1}]]}}; fact 10`,
+	`proc fact {n} {if {$n <= 1} {return 1}; expr {$n * [fact [expr {$n-1}]]}}; fact 25`,
+	`proc f {} {break}; f`, `proc f {} {upvar 1 v x; set x 9}; set v 1; f; set v`, `proc f {} {uplevel 1 {set q 3}}; f; set q`,
+	`proc f {} {return -code break}; while 1 {f; set r no; break}`, `proc inc {n} {incr n}; inc 5`,
+	`proc loop {} {loop}; loop`, `proc f {x} {info level 0}; f 3`, `proc f {a {b 2}} {}; info args f`, `proc f {a} {set a}; info body f`,
+	// lists
+	`list a b c`, `list a {b c} d`, `list {} a`, `list "a b" {c d}`, `list a\{b`, `list #a`, `list a #b`, `list "a\nb"`, `list {a}b`,
+	`llength {a b c}`, `llength {}`, `llength {a {b c} d}`, `llength "a \{"`, `lindex {a b c} 1`, `lindex {a b c} end`, `lindex {a b c} end-1`,
+	`lindex {a b c} 5`, `lindex {{a b} {c d}} 1 0`, `lindex {a b c} 1+1`, `lrange {a b c d} 1 2`, `lrange {a b c d} 2 end`, `lrange {a b} 5 9`,
+	`set l {a b}; lappend l c d; set l`, `lappend nl x`, `lreplace {a b c d} 1 2 X`, `lreplace {a b c} 1 1`, `linsert {a b c} 1 X Y`, `linsert {a b} end Z`,
+	`lreverse {a b c}`, `lassign {1 2 3} a b; list $a $b`, `lassign {1} a b; list $a $b`, `join {a b c} ,`, `join {a b c}`, `split a,b,c ,`,
+	`split "a b  c"`, `split abc {}`, `split {} ,`, `lrepeat 2 a b`, `lmap x {1 2 3} {expr {$x*2}}`, `set l {a b c}; lset l 1 X; set l`,
+	`lsearch {a b c} b`, `lsearch {a b c} z`, `lsearch -glob {abc bcd} b*`, `lsearch -all {a b a} a`, `lsearch -inline {a1 b2} b*`,
+	`lsort {c a b}`, `lsort -decreasing {c a b}`, `lsort -integer {10 9 100}`, `lsort -real {1.5 1.25}`, `lsort {10 9 100}`, `lsort -dictionary {a10 a9 A2}`,
+	`lsort -unique {b a b}`, `lsort -index 1 {{a 2} {b 1}}`, `concat a b {c d}`, `concat {a b} {} c`, `llength "a b"x`,
+	// strings
+	`string length hello`, `string length ""`, `string index hello 1`, `string index hello end`, `string index hello 10`, `string range hello 1 3`,
+	`string range hello 3 end`, `string range hello -2 1`, `string equal a a`, `string equal -nocase A a`, `string compare a b`, `string compare b a`,
+	`string compare a a`, `string match a* abc`, `string match {[a-c]x} bx`, `string match ?? ab`, `string match -nocase A* abc`, `string match {a\*} {a*}`,
+	`string map {a 1 b 2} abcab`, `string map {ab X a Y} aab`, `string toupper abc`, `string tolower ABC`, `string totitle hello`, `string trim "  x  "`,
+	`string trimleft xxabc x`, `string trimright abcxx x`, `string first b abcb`, `string last b abcb`, `string first z abc`, `string repeat ab 3`,
+	`string reverse abc`, `string replace abcdef 1 2 XY`, `string cat a b c`, `string is integer 12`, `string is integer 1.5`, `string is double 1.5`,
+	`string is alpha abc`, `string is alpha ab1`, `string is digit 123`, `string is space " "`, `string is boolean yes`, `string is integer ""`, `string is integer -strict ""`,
+	`string length é`, `string index aéb 1`, `string bogus x`, `string length`,
+	// misc
+	`eval {set x 5}; set x`, `eval set x 6`, `set c "set y 3"; eval $c; set y`, `concat`, `info commands set`, `set x 1; info vars x`,
+	`rename set SET; SET x 5`, `set l {}; foreach x {1 2 3} {lappend l [expr {$x*$x}]}; set l`, `set x {*}{a b}`, `list {*}{a b} c`, `set l {a b}; list {*}$l {*}$l`,
+	`puts`, `set a 1; set b [set a]; list $a $b`, "set x \"a\\nb\"; string length $x", `set v 3; set s "v=$v [expr {$v+1}]"`, `set s {a b}; set t "x${s}y"`,
+	`proc p {} {error inner}; catch {p} m; set m`, `catch {catch}`, `expr {[catch {error x}] + 1}`,
+	`return -code error -errorcode {A B} foo`,
+	`uplevel 1 {set zz 1}`, `info level`, `proc f {} {info level}; f`,
+}
+
+func TestAgainstTclsh(t *testing.T) {
+	if _, err := exec.LookPath("tclsh"); err != nil {
+		t.Skip("tclsh not installed")
+	}
+	for _, s := range differential {
+		want := tclsh(t, s)
+		got := run(s)
+		if want != got {
+			t.Errorf("%s\n   ours:  %q\n   tclsh: %q", s, got, want)
+		}
+	}
+}
+
+var tclshDir string
+
+func tclsh(t *testing.T, script string) string {
+	t.Helper()
+	if tclshDir == "" {
+		tclshDir = t.TempDir()
+	}
+	path := filepath.Join(tclshDir, "s.tcl")
+	// A fresh sub-interpreter keeps scripts from seeing each other's state.
+	prog := "set i [interp create]\nset c [catch {$i eval [lindex $argv 0]} r]\nputs -nonewline \"$c $r\"\n"
+	if err := os.WriteFile(path, []byte(prog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("tclsh", path, script).CombinedOutput()
+	if err != nil {
+		return "tclsh failed: " + string(out)
+	}
+	return string(out)
+}

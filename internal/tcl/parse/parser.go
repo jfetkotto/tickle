@@ -50,6 +50,9 @@ type parser struct {
 	baseLine   int
 	baseChar   int
 	diags      []diag.Diagnostic
+	// loose skips the check that a quoted word is followed by a separator,
+	// for ParseSubst where the text after a string is an operator.
+	loose bool
 }
 
 func (p *parser) position(start, end int) diag.Position {
@@ -282,6 +285,9 @@ func (p *parser) braced(w *Word, inBracket bool) {
 // without a separator (Tcl(n) rules 4 and 6). Parsing carries on, treating
 // the stray text as the start of the next word.
 func (p *parser) checkWordEnd(open int, what string, inBracket bool) {
+	if p.loose {
+		return
+	}
 	if p.atWordEnd(p.pos, inBracket) {
 		return
 	}
@@ -575,4 +581,58 @@ func runeString(n int) string {
 		return string(utf8.RuneError)
 	}
 	return string(rune(n))
+}
+
+// ParseSubst parses the single substitution that starts at text[start]: a
+// $variable, a [command] or a "quoted string" (the three things expr finds
+// inside an expression). It returns the part, the offset just past it, and
+// any diagnostics. For a "$" that does not start a variable it returns a
+// Literal "$". The part's positions are relative to text.
+func ParseSubst(file, text string, start int) (part Part, end int, ds []diag.Diagnostic) {
+	p := &parser{file: file, src: text, pos: start, loose: true}
+	p.lineStarts = append(p.lineStarts, 0)
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			p.lineStarts = append(p.lineStarts, i+1)
+		}
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			part, end = &Literal{Text: ""}, len(text)
+			ds = append(p.diags, diag.Diagnostic{Code: diag.CodeInternalError, Severity: diag.Error, Message: fmt.Sprint("tcl parser: ", r)})
+		}
+	}()
+	switch {
+	case start >= len(text):
+		return &Literal{}, start, nil
+	case text[start] == '$':
+		if v := p.variable(); v != nil {
+			return v, p.pos, p.diags
+		}
+		return &Literal{Text: "$"}, p.pos, p.diags
+	case text[start] == '[':
+		p.pos++
+		sub := p.script(true)
+		if p.eof() {
+			p.errorf(start, start+1, "missing close-bracket")
+		} else {
+			p.pos++
+		}
+		return &CommandSub{Script: sub, Pos: p.position(start, p.pos)}, p.pos, p.diags
+	case text[start] == '"':
+		w := &Word{}
+		p.quoted(w, false)
+		return &QuotedString{Parts: w.Parts}, p.pos, p.diags
+	}
+	return &Literal{}, start, nil
+}
+
+// Backslash resolves the backslash sequence in text that starts at text[i]
+// (which must be the backslash) and returns the replacement text and the
+// offset just past the sequence. List parsing uses it for elements that are
+// not in braces.
+func Backslash(text string, i int) (string, int) {
+	p := &parser{src: text, pos: i}
+	s := p.backslash()
+	return s, p.pos
 }
