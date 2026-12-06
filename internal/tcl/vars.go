@@ -28,6 +28,7 @@ type variable struct {
 	// linkArr and linkKey make the variable an upvar link to one element of
 	// an array. arrGone and nsGone mark an array and a namespace variable
 	// that were deleted while a link to them lived on.
+	nlinks          int
 	linkArr         *variable
 	linkKey         string
 	arrGone, nsGone bool
@@ -317,6 +318,9 @@ func (in *Interp) UnsetVar(full string) error {
 	}
 	linked := in.cur != in.global && v.home != in.cur
 	if in.cur == in.global && !strings.Contains(name, "::") && in.cur.links[tail] {
+		linked = true
+	}
+	if v.nlinks > 0 {
 		linked = true
 	}
 	if linked {

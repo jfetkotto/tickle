@@ -379,6 +379,10 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 // as the namespace is deleted, under their fully qualified names.
 func (in *Interp) unsetNSVars(ns *namespace) {
 	for _, v := range ns.vars {
+		// Variables linked in from elsewhere are not the namespace's own.
+		if v.home != nil && !(v.home.nsFrame && v.home.ns == ns) {
+			continue
+		}
 		v.nsGone = true
 	}
 	var names []string
@@ -566,6 +570,7 @@ func (in *Interp) dropDangling() {
 			if c.origin != "" {
 				if _, ok := in.cmds[c.origin]; !ok {
 					delete(in.cmds, k)
+					in.fireCommandTraces(c, k, "", "delete")
 					changed = true
 				}
 			}

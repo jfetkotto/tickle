@@ -580,6 +580,7 @@ func cmdGlobal(in *Interp, c *Call) (string, error) {
 			return "", errorf("variable %q already exists", tail)
 		}
 		in.cur.vars[tail] = v
+		v.nlinks++
 		in.cur.markLink(tail)
 	}
 	return "", nil
@@ -704,6 +705,10 @@ func cmdUpvar(in *Interp, c *Call) (string, error) {
 		if (in.cur.nsFrame || in.cur == in.global) && localNS == nil && !oelem && v.home != nil && v.home.procName != "" {
 			return "", errorf("bad variable name %q: can't create namespace variable that refers to procedure variable", local)
 		}
+		if existing := localMap[ltail]; in.cur == in.global && existing != nil && existing != v && localNS == nil && !in.cur.links[ltail] && (existing.defined || existing.isArray) {
+			// At the global level an existing variable of that name stays.
+			continue
+		}
 		if existing := localMap[ltail]; existing != nil && existing != v && localNS == nil && !in.cur.links[ltail] {
 			if existing.defined || existing.isArray {
 				return "", errorf("variable %q already exists", local)
@@ -721,6 +726,7 @@ func cmdUpvar(in *Interp, c *Call) (string, error) {
 			return "", e
 		}
 		localMap[ltail] = v
+		v.nlinks++
 		if localNS == nil {
 			in.cur.markLink(ltail)
 		}
