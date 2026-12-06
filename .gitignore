@@ -1,0 +1,6 @@
+*.test
+*.out
+/upfparse
+.DS_Store
+go.work
+go.work.sum
