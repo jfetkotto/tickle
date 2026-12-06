@@ -407,7 +407,10 @@ func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
 func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string, error) {
 	for _, n := range names {
 		if strings.Contains(n, "::") {
-			return "", errorf("variable name %q illegal: must not contain namespace separator", n)
+			return "", errorf("invalid declared variable name %q: must not contain namespace separators", n)
+		}
+		if strings.HasSuffix(n, ")") && strings.Contains(n, "(") {
+			return "", errorf("invalid declared variable name %q: must not refer to an array element", n)
 		}
 	}
 	private = private || d.priv
@@ -745,6 +748,15 @@ func (in *Interp) ooInfo(kind string, a []string) (string, error) {
 	if kind == "class" {
 		subs = ooInfoClassSubs
 	}
+	if len(a) > 0 && kind == "class" && a[0] != "mixinof" {
+		var vis []string
+		for _, s := range subs {
+			if s != "mixinof" {
+				vis = append(vis, s)
+			}
+		}
+		subs = vis
+	}
 	if len(a) == 0 {
 		return "", wrongArgs("info " + kind + " subcommand ?arg ...?")
 	}
@@ -813,7 +825,7 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 			}
 			cl, err := in.ooFindClass(a[2])
 			if err != nil {
-				return "", err
+				return "0", nil
 			}
 			for _, m := range o.mixins {
 				for _, c := range expandClass(m) {
@@ -829,7 +841,7 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 			}
 			cl, err := in.ooFindClass(a[2])
 			if err != nil {
-				return "", err
+				return "0", nil
 			}
 			for _, c := range o.classChainOf() {
 				if c == cl {
