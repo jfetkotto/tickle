@@ -170,6 +170,15 @@ func New(opts Options) *Interp {
 	in.global = newFrame(nil, 0)
 	in.cur = in.global
 	registerCore(in)
+	for k, v := range map[string]string{
+		"platform": "unix", "os": "Linux", "osVersion": "0", "machine": "x86_64",
+		"byteOrder": "littleEndian", "wordSize": "8", "pointerSize": "8",
+		"pathSeparator": ":", "engine": "upfparse", "threaded": "0", "user": "user",
+	} {
+		_ = in.SetVar("tcl_platform("+k+")", v)
+	}
+	_ = in.SetVar("tcl_version", "9.0")
+	_ = in.SetVar("tcl_patchLevel", "9.0.0")
 	return in
 }
 

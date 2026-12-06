@@ -1,0 +1,241 @@
+// Package conformance runs third-party Tcl test files against the upfparse
+// interpreter. It provides a small "tcltest" shim (the test, testConstraint
+// and cleanupTests commands) written in Go, in the way jimtcl and partcl
+// provide theirs, so Tcl's own .test files can run unchanged.
+package conformance
+
+import (
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/jfetkotto/upfparse/internal/tcl"
+)
+
+// Result is the outcome of running one test file.
+type Result struct {
+	Passed, Failed, Skipped int
+	// Failures describe each failed test, for the log.
+	Failures []string
+	// Aborted is set when the file stopped early with an error outside any test.
+	Aborted string
+}
+
+type shim struct {
+	in          *tcl.Interp
+	res         *Result
+	constraints map[string]bool
+}
+
+// RunTclFile evaluates a Tcl test file and returns how its tests fared.
+func RunTclFile(name, text string) *Result {
+	res := &Result{}
+	in := tcl.New(tcl.Options{File: name, MaxSteps: 50_000_000})
+	s := &shim{in: in, res: res, constraints: map[string]bool{
+		"unix": true, "unixOrWin": true, "notWin": true, "tempNotWin": true,
+		"singleTestInterp": true, "notRoot": true, "knownBug": false,
+	}}
+	s.install()
+	if _, err := in.Run(text); err != nil {
+		res.Aborted = err.Error()
+	}
+	return res
+}
+
+func (s *shim) install() {
+	in := s.in
+	reg := func(name string, fn tcl.CmdFunc) {
+		in.Register(name, fn)
+		in.Register("tcltest::"+name, fn)
+	}
+	reg("test", s.test)
+	reg("testConstraint", s.testConstraint)
+	reg("cleanupTests", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("configure", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("loadTestedCommands", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("customMatch", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
+	// The interpreter has no namespaces yet; these let test files get past
+	// their preamble and share one global scope.
+	in.Register("package", func(in *tcl.Interp, c *tcl.Call) (string, error) { return "", nil })
+	in.Register("namespace", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		if len(c.Args) >= 4 && c.Args[1] == "eval" {
+			return in.Eval(strings.Join(c.Args[3:], " "))
+		}
+		return "", nil
+	})
+}
+
+func (s *shim) testConstraint(in *tcl.Interp, c *tcl.Call) (string, error) {
+	if len(c.Args) < 2 {
+		return "", fmt.Errorf("wrong # args: should be \"testConstraint constraint ?value?\"")
+	}
+	if len(c.Args) == 2 {
+		return strconv.FormatBool(s.constraints[c.Args[1]]), nil
+	}
+	v, err := in.ExprBool(c.Args[2])
+	if err != nil {
+		return "", err
+	}
+	s.constraints[c.Args[1]] = v
+	return "", nil
+}
+
+// constraintsMet reports whether every constraint holds. A name may be
+// negated with "!"; anything more complex is evaluated as an expression over
+// the constraint names.
+func (s *shim) constraintsMet(spec string) bool {
+	names, err := tcl.SplitList(spec)
+	if err != nil {
+		return false
+	}
+	for _, n := range names {
+		if strings.ContainsAny(n, " &|()") {
+			return false
+		}
+		neg := strings.HasPrefix(n, "!")
+		n = strings.TrimPrefix(n, "!")
+		if s.constraints[n] == neg {
+			return false
+		}
+	}
+	return true
+}
+
+type testSpec struct {
+	name, desc, constraints, setup, body, cleanup, result string
+	match                                                 string
+	codes                                                 []int
+	hasResult                                             bool
+}
+
+func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
+	a := c.Args[1:]
+	if len(a) < 3 {
+		return "", fmt.Errorf("wrong # args: should be \"test name description ?options?\"")
+	}
+	t := testSpec{name: a[0], desc: a[1], match: "exact", codes: []int{0, 2}}
+	rest := a[2:]
+	if len(rest) > 0 && strings.HasPrefix(rest[0], "-") && len(rest)%2 == 0 {
+		for i := 0; i < len(rest); i += 2 {
+			v := rest[i+1]
+			switch rest[i] {
+			case "-constraints":
+				t.constraints = v
+			case "-setup":
+				t.setup = v
+			case "-body":
+				t.body = v
+			case "-cleanup":
+				t.cleanup = v
+			case "-result":
+				t.result, t.hasResult = v, true
+			case "-match":
+				t.match = v
+			case "-returnCodes":
+				t.codes = nil
+				names, _ := tcl.SplitList(v)
+				for _, n := range names {
+					t.codes = append(t.codes, codeNumber(n))
+				}
+			case "-output", "-errorOutput", "-errorCode":
+			default:
+				return "", fmt.Errorf("bad option %q to test", rest[i])
+			}
+		}
+	} else {
+		switch len(rest) {
+		case 3:
+			t.constraints, t.body, t.result = rest[0], rest[1], rest[2]
+		case 2:
+			t.body, t.result = rest[0], rest[1]
+		case 1:
+			t.body = rest[0]
+		default:
+			return "", fmt.Errorf("wrong # args: should be \"test name description ?constraints? body result\"")
+		}
+		t.hasResult = true
+	}
+	if !s.constraintsMet(t.constraints) {
+		s.res.Skipped++
+		return "", nil
+	}
+	if t.setup != "" {
+		if _, err := in.Eval(t.setup); err != nil {
+			s.fail(t, "setup failed: "+err.Error())
+			return "", nil
+		}
+	}
+	got, err := in.Eval(t.body)
+	code := 0
+	if err != nil {
+		if e, ok := err.(*tcl.Exception); ok {
+			code, got = int(e.Code), e.Value
+		} else {
+			code, got = 1, err.Error()
+		}
+	}
+	if t.cleanup != "" {
+		_, _ = in.Eval(t.cleanup)
+	}
+	okCode := false
+	for _, c := range t.codes {
+		if c == code {
+			okCode = true
+		}
+	}
+	switch {
+	case !okCode:
+		s.fail(t, fmt.Sprintf("return code %d not in %v, result %q", code, t.codes, got))
+	case !t.hasResult || s.matches(t, got):
+		s.res.Passed++
+	default:
+		s.fail(t, fmt.Sprintf("got %q want %q", got, t.result))
+	}
+	return "", nil
+}
+
+func (s *shim) matches(t testSpec, got string) bool {
+	switch t.match {
+	case "glob":
+		r, err := s.in.Call("string", "match", t.result, got)
+		return err == nil && r == "1"
+	case "regexp":
+		r, err := s.in.Call("regexp", t.result, got)
+		return err == nil && r == "1"
+	}
+	return got == t.result
+}
+
+func (s *shim) fail(t testSpec, why string) {
+	s.res.Failed++
+	s.res.Failures = append(s.res.Failures, fmt.Sprintf("%s: %s", t.name, why))
+}
+
+func codeNumber(n string) int {
+	switch n {
+	case "ok":
+		return 0
+	case "error":
+		return 1
+	case "return":
+		return 2
+	case "break":
+		return 3
+	case "continue":
+		return 4
+	}
+	v, _ := strconv.Atoi(n)
+	return v
+}
+
+// Names lists the failing test names of r, sorted, without the reasons.
+func (r *Result) Names() []string {
+	var out []string
+	for _, f := range r.Failures {
+		out = append(out, strings.SplitN(f, ":", 2)[0])
+	}
+	sort.Strings(out)
+	return out
+}

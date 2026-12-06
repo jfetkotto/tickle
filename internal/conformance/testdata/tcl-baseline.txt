@@ -1,0 +1,36 @@
+# Minimum number of passing tests per Tcl test file (internal/conformance, TestTclSuite).
+# A file's count only goes up. Raise it when a fix lands; never lower it to hide a regression.
+# Remaining failures are features the interpreter does not have yet: namespace, dict, array,
+# regexp, format, scan, switch, try, throw, trace, variable, subst, apply, file, errorInfo.
+append.test 37
+apply.test 0
+concat.test 9
+error.test 17
+eval.test 9
+expr-old.test 0
+expr.test 0
+for.test 41
+foreach.test 38
+if.test 56
+incr.test 59
+join.test 7
+lindex.test 43
+linsert.test 27
+list.test 76
+llength.test 6
+lmap.test 31
+lrange.test 28
+lrepeat.test 4
+lreplace.test 57
+lsearch.test 50
+lset.test 0
+parse.test 0
+proc-old.test 51
+proc.test 12
+set-old.test 43
+set.test 54
+split.test 16
+string.test 0
+uplevel.test 16
+upvar.test 19
+while.test 42

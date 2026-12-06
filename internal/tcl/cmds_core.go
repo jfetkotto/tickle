@@ -412,7 +412,7 @@ func cmdError(in *Interp, c *Call) (string, error) {
 }
 
 func cmdCatch(in *Interp, c *Call) (string, error) {
-	if err := checkArgs(c, 1, 3, "catch script ?resultVarName? ?optionsVarName?"); err != nil {
+	if err := checkArgs(c, 1, 3, "catch script ?resultVarName? ?optionVarName?"); err != nil {
 		return "", err
 	}
 	savedCur, savedDepth, savedCall := in.cur, in.depth, in.call
