@@ -38,7 +38,7 @@ func registerCore(in *Interp) {
 		"break": cmdBreak, "continue": cmdContinue, "return": cmdReturn, "error": cmdError,
 		"catch": cmdCatch, "proc": cmdProc, "global": cmdGlobal, "upvar": cmdUpvar,
 		"uplevel": cmdUplevel, "eval": cmdEval, "puts": cmdPuts, "info": cmdInfo,
-		"trace": cmdTrace, "const": cmdConst, "rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
+		"trace": cmdTrace, "rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
 	} {
 		in.Register(name, fn)
 	}

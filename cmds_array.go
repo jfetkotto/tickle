@@ -14,7 +14,7 @@ type arraySearch struct {
 	next int
 }
 
-var arraySubs = []string{"anymore", "default", "donesearch", "exists", "for", "get", "names",
+var arraySubs = []string{"anymore", "donesearch", "exists", "get", "names",
 	"nextelement", "set", "size", "startsearch", "statistics", "unset"}
 
 func cmdArray(in *Interp, c *Call) (string, error) {

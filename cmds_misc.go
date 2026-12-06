@@ -2,7 +2,6 @@ package tickle
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/jfetkotto/tickle/diag"
@@ -12,7 +11,7 @@ import (
 func registerMisc(in *Interp) {
 	for name, fn := range map[string]CmdFunc{
 		"format": cmdFormat, "scan": cmdScan, "subst": cmdSubst, "try": cmdTry,
-		"throw": cmdThrow, "apply": cmdApply, "interp": cmdInterp, "unknown": cmdUnknown, "file": cmdFile, "binary": cmdBinary, "fpclassify": cmdFpclassify,
+		"throw": cmdThrow, "apply": cmdApply, "interp": cmdInterp, "unknown": cmdUnknown, "file": cmdFile, "binary": cmdBinary,
 		"tcl::build-info": func(in *Interp, c *Call) (string, error) {
 			if len(c.Args) > 1 {
 				return "0", nil
@@ -37,11 +36,11 @@ func cmdFormat(in *Interp, c *Call) (string, error) {
 
 // ---- subst ----
 
-var substOpts = []string{"-backslashes", "-commands", "-variables", "-nobackslashes", "-nocommands", "-novariables"}
+var substOpts = []string{"-nobackslashes", "-nocommands", "-novariables"}
 
 func cmdSubst(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
-		return "", wrongArgsRaw(`wrong # args: should be "subst ?-backslashes? ?-commands? ?-variables? string" or "subst ?-nobackslashes? ?-nocommands? ?-novariables? string"`)
+		return "", wrongArgsRaw(`wrong # args: should be "subst ?-nobackslashes? ?-nocommands? ?-novariables? string"`)
 	}
 	pos, neg := 0, 0
 	for _, a := range c.Args[1 : len(c.Args)-1] {
@@ -60,7 +59,7 @@ func cmdSubst(in *Interp, c *Call) (string, error) {
 			if len(hits) > 1 {
 				word = "ambiguous"
 			}
-			e := errorf("%s option %q: must be -backslashes, -commands, -variables, -nobackslashes, -nocommands, or -novariables", word, a)
+			e := errorf("%s option %q: must be -nobackslashes, -nocommands, or -novariables", word, a)
 			e.ErrorCode = "TCL LOOKUP INDEX option"
 			return "", e
 		}
@@ -629,30 +628,6 @@ func pathClean(p string) string {
 		return "."
 	}
 	return r
-}
-
-func cmdFpclassify(in *Interp, c *Call) (string, error) {
-	if err := checkArgs(c, 1, 1, "fpclassify floatValue"); err != nil {
-		return "", err
-	}
-	n, ok := parseNumber(c.Args[1])
-	if !ok {
-		e := errorf("expected number but got %q", c.Args[1])
-		e.ErrorCode = "TCL VALUE NUMBER"
-		return "", e
-	}
-	f := n.float()
-	switch {
-	case math.IsNaN(f):
-		return "nan", nil
-	case math.IsInf(f, 0):
-		return "infinite", nil
-	case f == 0:
-		return "zero", nil
-	case math.Abs(f) < 2.2250738585072014e-308:
-		return "subnormal", nil
-	}
-	return "normal", nil
 }
 
 // cmdUnknown is the default unknown handler: it defines a command listed in

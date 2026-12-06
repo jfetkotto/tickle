@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-var infoSubs = []string{"args", "body", "class", "cmdcount", "cmdtype", "commands", "complete", "constant",
-	"consts", "coroutine", "default", "errorstack", "exists", "frame", "functions", "globals", "hostname",
+var infoSubs = []string{"args", "body", "class", "cmdcount", "commands", "complete",
+	"coroutine", "default", "errorstack", "exists", "frame", "functions", "globals", "hostname",
 	"level", "library", "loaded", "locals", "nameofexecutable", "object", "patchlevel", "procs", "script",
 	"sharedlibextension", "tclversion", "vars"}
 

@@ -75,7 +75,7 @@ func (d *dict) String() string {
 	return JoinList(l)
 }
 
-var dictSubs = []string{"append", "create", "exists", "filter", "for", "get", "getdef", "getwithdefault",
+var dictSubs = []string{"append", "create", "exists", "filter", "for", "get",
 	"incr", "info", "keys", "lappend", "map", "merge", "remove", "replace", "set", "size", "unset",
 	"update", "values", "with"}
 

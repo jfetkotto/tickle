@@ -339,22 +339,6 @@ func cmdString(in *Interp, c *Call) (string, error) {
 			repl = a[3]
 		}
 		return string(r[:f]) + repl + string(r[l+1:]), nil
-	case "insert":
-		if err := need(3, 3, "string index insertString"); err != nil {
-			return "", err
-		}
-		r := []rune(a[0])
-		i, err := idxArg(a[1], len(r)+1)
-		if err != nil {
-			return "", err
-		}
-		if i < 0 {
-			i = 0
-		}
-		if i > len(r) {
-			i = len(r)
-		}
-		return string(r[:i]) + a[2] + string(r[i:]), nil
 	case "wordstart", "wordend":
 		if err := need(2, 2, "string index"); err != nil {
 			return "", err
@@ -658,7 +642,7 @@ func hexVal(c byte) int {
 	return -1
 }
 
-var stringSubs = []string{"cat", "compare", "equal", "first", "index", "insert", "is", "last", "length", "map", "match",
+var stringSubs = []string{"bytelength", "cat", "compare", "equal", "first", "index", "is", "last", "length", "map", "match",
 	"range", "repeat", "replace", "reverse", "tolower", "totitle", "toupper", "trim", "trimleft", "trimright", "wordend", "wordstart"}
 
 // ensembleSub resolves a possibly abbreviated subcommand of a built-in

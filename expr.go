@@ -1267,9 +1267,6 @@ var floatArgFuncs = map[string]bool{
 	"double": true, "ceil": true, "floor": true, "sqrt": true, "sin": true, "cos": true, "tan": true,
 	"asin": true, "acos": true, "atan": true, "sinh": true, "cosh": true, "tanh": true, "exp": true,
 	"log": true, "log10": true, "hypot": true, "atan2": true, "pow": true, "fmod": true,
-	"acosh": true, "asinh": true, "atanh": true, "cbrt": true, "erf": true, "erfc": true, "exp2": true, "expm1": true,
-	"log1p": true, "log2": true, "logb": true, "trunc": true, "gamma": true, "lgamma": true, "signbit": true,
-	"copysign": true, "dim": true, "nextafter": true, "remainder": true, "fma": true,
 }
 
 var mathFuncs map[string]mathFunc
@@ -1293,50 +1290,6 @@ func init() {
 		}},
 		"bool": {1, 1, false, func(a []num) (val, error) {
 			return boolVal(!(a[0].k == kInt && a[0].i == 0) && !(a[0].k == kFloat && a[0].f == 0)), nil
-		}},
-		"acosh":  f1domain(math.Acosh, func(x float64) bool { return x >= 1 || math.IsNaN(x) }),
-		"asinh":  f1(math.Asinh),
-		"atanh":  f1domain(math.Atanh, func(x float64) bool { return (x >= -1 && x <= 1) || math.IsNaN(x) }),
-		"cbrt":   f1(math.Cbrt),
-		"erf":    f1(math.Erf),
-		"erfc":   f1(math.Erfc),
-		"exp2":   f1(math.Exp2),
-		"expm1":  f1(math.Expm1),
-		"log1p":  f1domain(math.Log1p, func(x float64) bool { return x >= -1 || math.IsNaN(x) }),
-		"log2":   f1domain(math.Log2, func(x float64) bool { return x >= 0 || math.IsNaN(x) }),
-		"logb":   f1(math.Logb),
-		"trunc":  f1(math.Trunc),
-		"gamma":  f1(math.Gamma),
-		"lgamma": f1(func(x float64) float64 { v, _ := math.Lgamma(x); return v }),
-		"signbit": {1, 1, false, func(a []num) (val, error) {
-			return numVal(intNum(map[bool]int64{true: 1, false: 0}[math.Signbit(a[0].float())])), nil
-		}},
-		"copysign": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Copysign(a[0].float(), a[1].float()))), nil
-		}},
-		"dim": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Dim(a[0].float(), a[1].float()))), nil
-		}},
-		"nextafter": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Nextafter(a[0].float(), a[1].float()))), nil
-		}},
-		"remainder": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Remainder(a[0].float(), a[1].float()))), nil
-		}},
-		"fma": {3, 3, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.FMA(a[0].float(), a[1].float(), a[2].float()))), nil
-		}},
-		"ldexp": {2, 2, false, func(a []num) (val, error) {
-			if !a[1].isInt() || !a[1].big().IsInt64() {
-				return val{}, expectedInt(a[1].String())
-			}
-			e := a[1].big().Int64()
-			if e > 5000 {
-				e = 5000
-			} else if e < -5000 {
-				e = -5000
-			}
-			return numVal(floatNum(math.Ldexp(a[0].float(), int(e)))), nil
 		}},
 		"ceil":   f1(math.Ceil),
 		"cos":    f1(math.Cos),
@@ -1380,23 +1333,6 @@ func init() {
 		"min":   {1, -1, false, func(a []num) (val, error) { return pick(a, -1), nil }},
 		"pow": {2, 2, false, func(a []num) (val, error) {
 			return numVal(floatNum(math.Pow(a[0].float(), a[1].float()))), nil
-		}},
-		"isfinite": {1, 1, false, func(a []num) (val, error) {
-			f := a[0].float()
-			return boolVal(!math.IsInf(f, 0) && !math.IsNaN(f)), nil
-		}},
-		"isinf": {1, 1, false, func(a []num) (val, error) { return boolVal(math.IsInf(a[0].float(), 0)), nil }},
-		"isnan": {1, 1, false, func(a []num) (val, error) { return boolVal(math.IsNaN(a[0].float())), nil }},
-		"isnormal": {1, 1, false, func(a []num) (val, error) {
-			f := math.Abs(a[0].float())
-			return boolVal(f >= 2.2250738585072014e-308 && !math.IsInf(f, 0) && !math.IsNaN(f)), nil
-		}},
-		"issubnormal": {1, 1, false, func(a []num) (val, error) {
-			f := math.Abs(a[0].float())
-			return boolVal(f != 0 && f < 2.2250738585072014e-308), nil
-		}},
-		"isunordered": {2, 2, false, func(a []num) (val, error) {
-			return boolVal(math.IsNaN(a[0].float()) || math.IsNaN(a[1].float())), nil
 		}},
 		"rand": {0, 0, true, nil},
 		"round": {1, 1, false, func(a []num) (val, error) {

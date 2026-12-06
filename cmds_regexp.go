@@ -49,7 +49,7 @@ func compileFlags(pat string, f reFlags) (reProg, error) {
 		Expanded:   f.expanded,
 	})
 	if err != nil {
-		e := errorf("cannot compile regular expression pattern: %s", err.Error())
+		e := errorf("couldn't compile regular expression pattern: %s", err.Error())
 		e.ErrorCode = "REGEXP COMPILE"
 		return reProg{}, e
 	}

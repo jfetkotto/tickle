@@ -296,8 +296,8 @@ func New(opts Options) *Interp {
 	_ = in.SetVar("auto_path", "/usr/share/tcl")
 	in.lookup("env", true).isArray = true
 	in.lookup("env", true).arr = map[string]string{}
-	_ = in.SetVar("tcl_version", "9.1")
-	_ = in.SetVar("tcl_patchLevel", "9.1.0")
+	_ = in.SetVar("tcl_version", "8.6")
+	_ = in.SetVar("tcl_patchLevel", "8.6.18")
 	return in
 }
 

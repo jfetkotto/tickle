@@ -8,11 +8,9 @@ import (
 )
 
 func registerExtra(in *Interp) {
-	in.Register("lremove", cmdLremove)
-	in.Register("lseq", cmdLseq)
 	in.Register("clock", cmdClock)
 	in.Register("tcl::prefix", cmdPrefix)
-	for _, sub := range []string{"cat", "compare", "equal", "first", "index", "insert", "is", "last", "length", "map",
+	for _, sub := range []string{"bytelength", "cat", "compare", "equal", "first", "index", "is", "last", "length", "map",
 		"match", "range", "repeat", "replace", "reverse", "tolower", "totitle", "toupper", "trim", "trimleft",
 		"trimright", "wordend", "wordstart"} {
 		sub := sub
@@ -29,31 +27,6 @@ func registerExtra(in *Interp) {
 			return r, err
 		})
 	}
-}
-
-func cmdLremove(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 2 {
-		return "", wrongArgs("lremove list ?index ...?")
-	}
-	l, err := SplitList(c.Args[1])
-	if err != nil {
-		return "", err
-	}
-	drop := map[int]bool{}
-	for _, a := range c.Args[2:] {
-		i, err := parseIndex(a, len(l))
-		if err != nil {
-			return "", err
-		}
-		drop[i] = true
-	}
-	out := make([]string, 0, len(l))
-	for i, v := range l {
-		if !drop[i] {
-			out = append(out, v)
-		}
-	}
-	return JoinList(out), nil
 }
 
 // cmdPrefix implements tcl::prefix match, all and longest.
@@ -237,129 +210,6 @@ func arithRound(d float64, n int) float64 {
 	}
 	f := math.Pow(10, float64(n))
 	return math.Round(d*f) / f
-}
-
-func cmdLseq(in *Interp, c *Call) (string, error) {
-	usage := wrongArgs("lseq n ??op? n ??by? n??")
-	args := c.Args[1:]
-	if len(args) > 5 {
-		return "", usage
-	}
-	const (
-		numeric = 1
-		keyword = 2
-	)
-	allowed := numeric
-	var vals []*seqArg
-	key := 0
-	remNums := 3
-	useDoubles := 0
-	for i, a := range args {
-		key *= 10
-		last := i == len(args)-1
-		var got *seqArg
-		kind := 0
-		if allowed&numeric != 0 {
-			if n, ok := parseNumber(a); ok {
-				got, kind = &seqArg{text: a, n: n}, numeric
-			}
-		}
-		if kind == 0 && allowed&keyword != 0 {
-			if k, err := matchWord(a, lseqOps, "range operation", false); err == nil {
-				if last {
-					return "", errorf("missing %q value.", a)
-				}
-				got, kind = &seqArg{text: a, kw: k}, keyword
-			}
-		}
-		if kind == 0 {
-			if allowed&numeric == 0 {
-				_, err := matchWord(a, lseqOps, "operation", true)
-				return "", err
-			}
-			e := errorf("expected number but got %q", a)
-			e.ErrorCode = "TCL VALUE NUMBER"
-			return "", e
-		}
-		if kind == numeric {
-			if got.n.k == kBig {
-				return "", errorf("integer value too large to represent")
-			}
-			remNums--
-			key += 1
-			allowed = keyword
-			if remNums != 1 || len(args)-1-i != 2 {
-				allowed |= numeric
-			}
-			if !got.n.isInt() {
-				useDoubles++
-			}
-		} else {
-			key += 2
-			allowed = numeric
-		}
-		vals = append(vals, got)
-	}
-	var start, end, step, count *seqArg
-	zero := &seqArg{text: "0", n: intNum(0)}
-	one := &seqArg{text: "1", n: intNum(1)}
-	switch key {
-	case 1:
-		start, count, step = zero, vals[0], one
-		useDoubles = 0
-	case 11:
-		start, end = vals[0], vals[1]
-	case 111:
-		start, end, step = vals[0], vals[1], vals[2]
-	case 121:
-		switch vals[1].kw {
-		case "..", "to":
-			start, end = vals[0], vals[2]
-		case "by":
-			start, count, step = zero, vals[0], vals[2]
-		case "count":
-			start, count, step = vals[0], vals[2], one
-		}
-	case 1211:
-		switch vals[1].kw {
-		case "..", "to":
-			start, end, step = vals[0], vals[2], vals[3]
-		case "count":
-			start, count, step = vals[0], vals[2], vals[3]
-		default:
-			return "", usage
-		}
-	case 1121:
-		if vals[2].kw != "by" {
-			return "", usage
-		}
-		start, end, step = vals[0], vals[1], vals[3]
-	case 12121:
-		if vals[3].kw != "by" {
-			return "", usage
-		}
-		step = vals[4]
-		switch vals[1].kw {
-		case "..", "to":
-			start, end = vals[0], vals[2]
-		case "count":
-			start, count = vals[0], vals[2]
-		default:
-			return "", usage
-		}
-	default:
-		return "", usage
-	}
-	if count != nil && !count.n.isInt() {
-		d := count.n.float()
-		if useDoubles > 0 {
-			useDoubles--
-		}
-		if !math.IsInf(d, 0) && !math.IsNaN(d) && math.Floor(d) == d && math.Abs(d) < 9e18 {
-			count = &seqArg{text: strconv.FormatInt(int64(d), 10), n: intNum(int64(d))}
-		}
-	}
-	return newArithSeries(useDoubles > 0, start, end, step, count)
 }
 
 // matchWord resolves a keyword that may be abbreviated. With wantErr it

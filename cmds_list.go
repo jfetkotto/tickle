@@ -12,7 +12,7 @@ func registerLists(in *Interp) {
 		"list": cmdList, "llength": cmdLlength, "lindex": cmdLindex, "lappend": cmdLappend,
 		"lrange": cmdLrange, "lsearch": cmdLsearch, "lsort": cmdLsort, "lreplace": cmdLreplace,
 		"linsert": cmdLinsert, "lreverse": cmdLreverse, "lassign": cmdLassign, "join": cmdJoin,
-		"split": cmdSplit, "ledit": cmdLedit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lfilter": cmdLfilter, "divmod": cmdDivmod, "frexp": cmdFrexp, "modf": cmdModf, "remquo": cmdRemquo, "lset": cmdLset,
+		"split": cmdSplit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lset": cmdLset,
 	} {
 		in.Register(name, fn)
 	}
@@ -368,8 +368,6 @@ func cmdLrepeat(in *Interp, c *Call) (string, error) {
 
 func cmdLmap(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, false) }
 
-func cmdLfilter(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, true) }
-
 func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
 	cmdName := "lmap"
 	if filter {
@@ -559,21 +557,4 @@ func dictCompare(a, b string) int {
 		return zeros
 	}
 	return strings.Compare(a, b)
-}
-
-// cmdLedit is lreplace applied to a variable.
-func cmdLedit(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 4 {
-		return "", wrongArgs("ledit listVar first last ?element ...?")
-	}
-	cur, err := in.GetVar(c.Args[1])
-	if err != nil {
-		return "", err
-	}
-	args := append([]string{"lreplace", cur}, c.Args[2:]...)
-	r, err := cmdLreplace(in, &Call{Args: args})
-	if err != nil {
-		return "", err
-	}
-	return r, in.SetVar(c.Args[1], r)
 }

@@ -21,7 +21,7 @@ type Error struct{ Msg string }
 func (e *Error) Error() string { return e.Msg }
 
 var (
-	errBadRpt  = &Error{"invalid quantifier operand"}
+	errBadRpt  = &Error{"quantifier operand invalid"}
 	errParen   = &Error{"parentheses () not balanced"}
 	errBrack   = &Error{"brackets [] not balanced"}
 	errBrace   = &Error{"braces {} not balanced"}
