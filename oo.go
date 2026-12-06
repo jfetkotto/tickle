@@ -1079,9 +1079,9 @@ func (in *Interp) qualifiedVarName(v *variable, ns *namespace) string {
 // trimOOTo86 removes the TclOO commands that Tcl 9 added to 8.6's set.
 func (in *Interp) trimOOTo86() {
 	for _, name := range []string{
-		"::oo::define::classmethod", "::oo::define::definitionnamespace", "::oo::define::initialise",
-		"::oo::define::initialize", "::oo::define::private", "::oo::objdefine::private", "::oo::objdefine::self",
-		"::oo::Helpers::callback", "::oo::Helpers::classvariable", "::oo::Helpers::link", "::oo::Helpers::mymethod",
+		"oo::define::classmethod", "oo::define::definitionnamespace", "oo::define::initialise",
+		"oo::define::initialize", "oo::define::private", "oo::objdefine::private", "oo::objdefine::self",
+		"oo::Helpers::callback", "oo::Helpers::classvariable", "oo::Helpers::link", "oo::Helpers::mymethod",
 	} {
 		delete(in.cmds, name)
 	}
