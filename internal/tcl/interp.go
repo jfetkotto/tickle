@@ -106,12 +106,15 @@ type command struct {
 	name string
 	fn   CmdFunc
 	proc *procDef
+	// origin is the qualified name an imported command was imported from.
+	origin string
 }
 
 type procDef struct {
 	name   string
 	params []param
 	body   string
+	ns     *namespace
 	// body word position, so errors inside point at the right line.
 	bodyPos diag.Position
 	file    string
@@ -125,14 +128,15 @@ type param struct {
 
 // Interp is a Tcl interpreter. It is not safe for concurrent use.
 type Interp struct {
-	opts   Options
-	cmds   map[string]*command
-	global *frame
-	cur    *frame
-	depth  int
-	steps  int
-	call   *Call
-	file   string
+	opts     Options
+	cmds     map[string]*command
+	global   *frame
+	globalNS *namespace
+	cur      *frame
+	depth    int
+	steps    int
+	call     *Call
+	file     string
 
 	scriptCache map[*parse.Word]*parse.Script
 	textCache   map[string]*parse.Script
@@ -167,9 +171,11 @@ func New(opts Options) *Interp {
 		exprCache:   map[string]*exprNode{},
 		file:        opts.File,
 	}
-	in.global = newFrame(nil, 0)
+	in.globalNS = newNamespace("::", nil)
+	in.global = &frame{vars: in.globalNS.vars, ns: in.globalNS, nsFrame: true}
 	in.cur = in.global
 	registerCore(in)
+	registerMathCommands(in)
 	for k, v := range map[string]string{
 		"platform": "unix", "os": "Linux", "osVersion": "0", "machine": "x86_64",
 		"byteOrder": "littleEndian", "wordSize": "8", "pointerSize": "8",
@@ -177,6 +183,7 @@ func New(opts Options) *Interp {
 	} {
 		_ = in.SetVar("tcl_platform("+k+")", v)
 	}
+	_ = in.SetVar("tcl_library", "/usr/share/tcl")
 	_ = in.SetVar("tcl_version", "9.0")
 	_ = in.SetVar("tcl_patchLevel", "9.0.0")
 	return in
@@ -184,7 +191,8 @@ func New(opts Options) *Interp {
 
 // Register adds or replaces a command.
 func (in *Interp) Register(name string, fn CmdFunc) {
-	in.cmds[name] = &command{name: name, fn: fn}
+	key, _ := in.defineKey(name)
+	in.cmds[key] = &command{name: name, fn: fn}
 }
 
 // Commands returns the names of the defined commands, sorted.
@@ -396,7 +404,7 @@ func (in *Interp) Call(args ...string) (string, error) {
 
 func (in *Interp) invoke(c *Call) (string, error) {
 	name := c.Args[0]
-	cmd, ok := in.cmds[strings.TrimPrefix(name, "::")]
+	cmd, _, ok := in.findCmd(name)
 	if !ok {
 		if u, ok := in.cmds["unknown"]; ok {
 			c = &Call{Args: append([]string{"unknown"}, c.Args...), Cmd: c.Cmd, Pos: c.Pos, expanded: true}

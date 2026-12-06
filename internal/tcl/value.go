@@ -295,7 +295,7 @@ func SplitList(s string) ([]string, error) {
 				return nil, errorf("unmatched open brace in list")
 			}
 			if j < len(s) && !isTclSpace(s[j]) {
-				return nil, errorf("list element in braces followed by %q instead of space", s[j:j+1])
+				return nil, errorf("list element in braces followed by %q instead of space", restOfElement(s[j:]))
 			}
 			out = append(out, sb.String())
 			i = j
@@ -323,7 +323,7 @@ func SplitList(s string) ([]string, error) {
 				return nil, errorf("unmatched open quote in list")
 			}
 			if j < len(s) && !isTclSpace(s[j]) {
-				return nil, errorf("list element in quotes followed by %q instead of space", s[j:j+1])
+				return nil, errorf("list element in quotes followed by %q instead of space", restOfElement(s[j:]))
 			}
 			out = append(out, sb.String())
 			i = j
@@ -353,38 +353,42 @@ func QuoteElement(s string, first bool) string {
 	if s == "" {
 		return "{}"
 	}
-	needs := first && s[0] == '#'
+	// braceTrigger: characters that make an element need quoting and for which
+	// braces are the preferred form. escOnly: characters that need quoting but
+	// are never helped by braces (Tcl backslashes them).
+	braceTrigger := (first && s[0] == '#') || s[0] == '{' || s[0] == '"'
+	escOnly := false
 	braceOK := true
 	depth := 0
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; c {
 		case '{':
 			depth++
-			needs = true
 		case '}':
 			depth--
 			if depth < 0 {
 				braceOK = false
 			}
-			needs = true
 		case '\\':
-			needs = true
+			braceTrigger = true
 			if i+1 >= len(s) || s[i+1] == '\n' {
 				braceOK = false
 			} else {
 				i++ // the escaped character does not count for brace balance
 			}
-		case ' ', '\t', '\n', '\r', '\v', '\f', '[', ']', '$', ';', '"':
-			needs = true
+		case ' ', '\t', '\n', '\r', '\v', '\f', '[', '$', ';':
+			braceTrigger = true
+		case '"', ']':
+			escOnly = true
 		}
 	}
 	if depth != 0 {
 		braceOK = false
 	}
-	if !needs {
+	if !braceTrigger && !escOnly && braceOK {
 		return s
 	}
-	if braceOK {
+	if braceOK && braceTrigger {
 		return "{" + s + "}"
 	}
 	var sb strings.Builder
@@ -424,3 +428,18 @@ func JoinList(elems []string) string {
 	}
 	return sb.String()
 }
+
+// restOfElement is the text up to the next whitespace, which Tcl quotes in
+// its "followed by" list error messages.
+func restOfElement(s string) string {
+	for i := 0; i < len(s); i++ {
+		if isTclSpace(s[i]) {
+			return s[:i]
+		}
+	}
+	return s
+}
+
+// FormatFloat formats f as Tcl prints a double, for hosts that register
+// commands returning numbers.
+func FormatFloat(f float64) string { return formatFloat(f) }

@@ -6,6 +6,8 @@ package conformance
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,7 +33,7 @@ type shim struct {
 // RunTclFile evaluates a Tcl test file and returns how its tests fared.
 func RunTclFile(name, text string) *Result {
 	res := &Result{}
-	in := tcl.New(tcl.Options{File: name, MaxSteps: 50_000_000})
+	in := tcl.New(tcl.Options{File: name, MaxSteps: 50_000_000, Resolver: dirResolver{"testdata/tcl"}})
 	s := &shim{in: in, res: res, constraints: map[string]bool{
 		"unix": true, "unixOrWin": true, "notWin": true, "tempNotWin": true,
 		"singleTestInterp": true, "notRoot": true, "knownBug": false,
@@ -46,25 +48,50 @@ func RunTclFile(name, text string) *Result {
 func (s *shim) install() {
 	in := s.in
 	reg := func(name string, fn tcl.CmdFunc) {
-		in.Register(name, fn)
 		in.Register("tcltest::"+name, fn)
 	}
+	installBinary(in)
 	reg("test", s.test)
 	reg("testConstraint", s.testConstraint)
 	reg("cleanupTests", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
 	reg("configure", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("loadTestedCommands", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("customMatch", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
-	// The interpreter has no namespaces yet; these let test files get past
-	// their preamble and share one global scope.
-	in.Register("package", func(in *tcl.Interp, c *tcl.Call) (string, error) { return "", nil })
-	in.Register("namespace", func(in *tcl.Interp, c *tcl.Call) (string, error) {
-		if len(c.Args) >= 4 && c.Args[1] == "eval" {
-			return in.Eval(strings.Join(c.Args[3:], " "))
+	reg("ConstraintInitializer", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		if len(c.Args) != 3 {
+			return "", fmt.Errorf("wrong # args: should be \"ConstraintInitializer constraint script\"")
+		}
+		r, err := in.Eval(c.Args[2])
+		if err == nil {
+			v, _ := in.ExprBool(r)
+			s.constraints[c.Args[1]] = v
 		}
 		return "", nil
 	})
+	for _, name := range []string{"makeFile", "removeFile", "viewFile", "makeDirectory", "removeDirectory", "temporaryDirectory", "workingDirectory"} {
+		reg(name, func(in *tcl.Interp, c *tcl.Call) (string, error) {
+			if len(c.Args) > 2 {
+				return c.Args[2], nil
+			}
+			return ".", nil
+		})
+	}
+	in.Register("interp", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		// Only "interp alias {} name {} target ?arg ...?" is supported.
+		if len(c.Args) >= 6 && c.Args[1] == "alias" {
+			target := c.Args[5:]
+			name := c.Args[3]
+			in.Register(name, func(in *tcl.Interp, c *tcl.Call) (string, error) {
+				return in.Call(append(append([]string{}, target...), c.Args[1:]...)...)
+			})
+			return name, nil
+		}
+		return "", fmt.Errorf("interp: unsupported in the test shim")
+	})
+	reg("loadTestedCommands", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("customMatch", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
+	// Test files start with "package require tcltest" and import its commands.
+	in.Register("package", func(in *tcl.Interp, c *tcl.Call) (string, error) { return "", nil })
+	_, _ = in.Eval("namespace eval ::tcltest {namespace export *}; namespace import ::tcltest::*")
 }
 
 func (s *shim) testConstraint(in *tcl.Interp, c *tcl.Call) (string, error) {
@@ -238,4 +265,14 @@ func (r *Result) Names() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// dirResolver lets a test file source its helper scripts from the vendored
+// directory, and nothing else.
+type dirResolver struct{ dir string }
+
+func (d dirResolver) ReadFile(path, from string) (string, string, error) {
+	p := filepath.Join(d.dir, filepath.Base(path))
+	b, err := os.ReadFile(p)
+	return string(b), p, err
 }

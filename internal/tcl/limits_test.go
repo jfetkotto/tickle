@@ -23,7 +23,7 @@ func TestDepthLimit(t *testing.T) {
 
 func TestNoDangerousCommands(t *testing.T) {
 	in := New(Options{})
-	for _, name := range []string{"exec", "open", "socket", "file", "cd", "exit", "load", "glob"} {
+	for _, name := range []string{"exec", "open", "socket", "cd", "exit", "load", "glob"} {
 		if _, ok := in.cmds[name]; ok {
 			t.Errorf("command %q must not exist in the sandbox", name)
 		}

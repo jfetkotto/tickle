@@ -9,7 +9,9 @@ import (
 )
 
 func wrongArgs(usage string) error {
-	return errorf("wrong # args: should be %q", usage)
+	e := errorf("wrong # args: should be %q", usage)
+	e.ErrorCode = "TCL WRONGARGS"
+	return e
 }
 
 func checkArgs(c *Call, min, max int, usage string) error {
@@ -27,12 +29,15 @@ func registerCore(in *Interp) {
 		"break": cmdBreak, "continue": cmdContinue, "return": cmdReturn, "error": cmdError,
 		"catch": cmdCatch, "proc": cmdProc, "global": cmdGlobal, "upvar": cmdUpvar,
 		"uplevel": cmdUplevel, "eval": cmdEval, "puts": cmdPuts, "info": cmdInfo,
-		"rename": cmdRename, "source": cmdSource, "concat": cmdConcat,
+		"rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
 	} {
 		in.Register(name, fn)
 	}
 	registerLists(in)
 	registerStrings(in)
+	registerDict(in)
+	registerRegexp(in)
+	registerMisc(in)
 }
 
 func cmdSet(in *Interp, c *Call) (string, error) {
@@ -418,30 +423,9 @@ func cmdCatch(in *Interp, c *Call) (string, error) {
 	savedCur, savedDepth, savedCall := in.cur, in.depth, in.call
 	r, err := in.evalBody(c, 1)
 	in.cur, in.depth, in.call = savedCur, savedDepth, savedCall
-	code := CodeOK
-	opts := []string{"-code", "0", "-level", "0"}
-	if err != nil {
-		e, ok := err.(*Exception)
-		if !ok {
-			e = errorf("%v", err)
-		}
-		code = e.Code
-		r = e.Value
-		switch e.Code {
-		case CodeError:
-			info := e.ErrorInfo
-			if info == "" {
-				info = e.Value
-			}
-			opts = []string{"-code", "1", "-level", "0", "-errorcode", orNone(e.ErrorCode), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}
-		case CodeReturn:
-			opts = []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
-			if e.ReturnCode == CodeError {
-				opts = append(opts, "-errorcode", orNone(e.ErrorCode))
-			}
-		default:
-			opts = []string{"-code", strconv.Itoa(int(e.Code)), "-level", "0"}
-		}
+	code, r, opts := exceptionInfo(r, err)
+	if code == CodeError {
+		in.setErrorGlobals(r, opts)
 	}
 	if len(c.Args) > 2 {
 		if err := in.SetVar(c.Args[2], r); err != nil {
@@ -464,7 +448,8 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p := &procDef{name: strings.TrimPrefix(c.Args[1], "::"), body: c.Args[3], file: in.file}
+	key, ns := in.defineKey(c.Args[1])
+	p := &procDef{name: key, ns: ns, body: c.Args[3], file: in.file}
 	if w := c.Word(3); w != nil && w.InnerPos.Line >= 0 {
 		p.bodyPos = w.InnerPos
 	}
@@ -479,7 +464,7 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 		}
 		p.params = append(p.params, pr)
 	}
-	in.cmds[p.name] = &command{name: p.name, proc: p}
+	in.cmds[key] = &command{name: key, proc: p}
 	return "", nil
 }
 
@@ -491,13 +476,9 @@ func cmdGlobal(in *Interp, c *Call) (string, error) {
 		return "", nil
 	}
 	for _, n := range c.Args[1:] {
-		n = strings.TrimLeft(n, ":")
-		v := in.global.vars[n]
-		if v == nil {
-			v = &variable{}
-			in.global.vars[n] = v
-		}
-		in.cur.vars[n] = v
+		_, tail, _ := splitQualified(n)
+		v := in.globalNS.lookupOrCreate(strings.TrimLeft(n, ":"))
+		in.cur.vars[tail] = v
 	}
 	return "", nil
 }
@@ -553,11 +534,12 @@ func cmdUpvar(in *Interp, c *Call) (string, error) {
 		return "", errorf("bad level %q", level)
 	}
 	for i := 0; i < len(args); i += 2 {
-		other := strings.TrimLeft(args[i], ":")
-		v := f.vars[other]
+		saved := in.cur
+		in.cur = f
+		v := in.lookup(args[i], true)
+		in.cur = saved
 		if v == nil {
-			v = &variable{}
-			f.vars[other] = v
+			return "", errorf("bad variable name %q", args[i])
 		}
 		in.cur.vars[args[i+1]] = v
 	}
@@ -640,13 +622,13 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 	if err := checkArgs(c, 2, 2, "rename oldName newName"); err != nil {
 		return "", err
 	}
-	old, nw := strings.TrimPrefix(c.Args[1], "::"), strings.TrimPrefix(c.Args[2], "::")
-	cmd, ok := in.cmds[old]
+	cmd, old, ok := in.findCmd(c.Args[1])
 	if !ok {
 		return "", errorf("can't rename %q: command doesn't exist", c.Args[1])
 	}
 	delete(in.cmds, old)
-	if nw != "" {
+	if c.Args[2] != "" {
+		nw, _ := in.defineKey(c.Args[2])
 		in.cmds[nw] = cmd
 	}
 	return "", nil
@@ -698,7 +680,7 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		return JoinList(out), nil
 	case "globals":
 		var out []string
-		for n, v := range in.global.vars {
+		for n, v := range in.globalNS.vars {
 			if (v.defined || v.isArray) && (len(args) == 0 || globMatch(args[0], n, false)) {
 				out = append(out, n)
 			}
@@ -732,7 +714,7 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		if len(args) < 1 {
 			return "", wrongArgs("info " + sub + " procname")
 		}
-		cmd, ok := in.cmds[strings.TrimPrefix(args[0], "::")]
+		cmd, _, ok := in.findCmd(args[0])
 		if !ok || cmd.proc == nil {
 			return "", errorf("%q isn't a procedure", args[0])
 		}
@@ -782,3 +764,44 @@ func boolStr(b bool) string {
 }
 
 var _ = fmt.Sprintf
+
+func sortStrings(s []string) { sort.Strings(s) }
+
+// exceptionInfo describes how a script finished: its code, its result (or
+// error message), and the option dictionary catch and try expose.
+func exceptionInfo(r string, err error) (Code, string, []string) {
+	if err == nil {
+		return CodeOK, r, []string{"-code", "0", "-level", "0"}
+	}
+	e, ok := err.(*Exception)
+	if !ok {
+		e = errorf("%v", err)
+	}
+	switch e.Code {
+	case CodeError:
+		info := e.ErrorInfo
+		if info == "" {
+			info = e.Value
+		}
+		return CodeError, e.Value, []string{"-code", "1", "-level", "0", "-errorcode", orNone(e.ErrorCode), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}
+	case CodeReturn:
+		opts := []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
+		if e.ReturnCode == CodeError {
+			opts = append(opts, "-errorcode", orNone(e.ErrorCode))
+		}
+		return CodeReturn, e.Value, opts
+	}
+	return e.Code, e.Value, []string{"-code", strconv.Itoa(int(e.Code)), "-level", "0"}
+}
+
+// setErrorGlobals sets errorCode and errorInfo, which Tcl keeps for the last error.
+func (in *Interp) setErrorGlobals(msg string, opts []string) {
+	for i := 0; i+1 < len(opts); i += 2 {
+		switch opts[i] {
+		case "-errorcode":
+			in.globalNS.vars["errorCode"] = &variable{val: opts[i+1], defined: true}
+		case "-errorinfo":
+			in.globalNS.vars["errorInfo"] = &variable{val: opts[i+1], defined: true}
+		}
+	}
+}

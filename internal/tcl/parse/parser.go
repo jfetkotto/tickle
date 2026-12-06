@@ -53,6 +53,9 @@ type parser struct {
 	// loose skips the check that a quoted word is followed by a separator,
 	// for ParseSubst where the text after a string is an operator.
 	loose bool
+	// noBackslash, noVars and noCommands turn off the matching substitution,
+	// for subst's options.
+	noBackslash, noVars, noCommands bool
 }
 
 func (p *parser) position(start, end int) diag.Position {
@@ -366,6 +369,11 @@ func (b *partBuilder) add(part Part) {
 // [command], a backslash sequence or one literal character.
 func (p *parser) substitute(b *partBuilder) {
 	c := p.src[p.pos]
+	if (c == '$' && p.noVars) || (c == '[' && p.noCommands) || (c == '\\' && p.noBackslash) {
+		b.addText(string(c), p.pos)
+		p.pos++
+		return
+	}
 	switch c {
 	case '$':
 		if v := p.variable(); v != nil {
@@ -635,4 +643,28 @@ func Backslash(text string, i int) (string, int) {
 	p := &parser{src: text, pos: i}
 	s := p.backslash()
 	return s, p.pos
+}
+
+// SubstOptions turn off parts of ParseTemplate, matching subst's switches.
+type SubstOptions struct {
+	NoBackslashes, NoCommands, NoVariables bool
+}
+
+// ParseTemplate parses text the way subst reads it: the whole text is one
+// word in which $variables, [commands] and backslash sequences are
+// substituted and everything else, quotes included, is literal.
+func ParseTemplate(file, text string, opt SubstOptions) ([]Part, []diag.Diagnostic) {
+	p := &parser{file: file, src: text, loose: true, noBackslash: opt.NoBackslashes, noVars: opt.NoVariables, noCommands: opt.NoCommands}
+	p.lineStarts = append(p.lineStarts, 0)
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			p.lineStarts = append(p.lineStarts, i+1)
+		}
+	}
+	b := &partBuilder{p: p}
+	for !p.eof() {
+		p.substitute(b)
+	}
+	b.flush()
+	return b.parts, p.diags
 }
