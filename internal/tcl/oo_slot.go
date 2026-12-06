@@ -196,6 +196,12 @@ func (in *Interp) registerOOSlots() {
 			}
 			if len(sup) == 0 && d.cls != in.oo.object {
 				sup = []*ooClass{in.oo.object}
+				// A metaclass stays a kind of oo::class.
+				for _, x := range expandClass(d.cls) {
+					if x == in.oo.class {
+						sup = []*ooClass{in.oo.class}
+					}
+				}
 			}
 			for _, s := range d.cls.supers {
 				s.subs = removeClass(s.subs, d.cls)

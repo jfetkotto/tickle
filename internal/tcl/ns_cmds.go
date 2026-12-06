@@ -140,7 +140,7 @@ func cmdNamespace(in *Interp, c *Call) (string, error) {
 			return "", nsWrong(sub, "name")
 		}
 		ns := in.findNS(a[0], false)
-		return boolStr(ns != nil && !ns.dead), nil
+		return boolStr(ns != nil && !ns.dead && !ns.dying), nil
 	case "delete":
 		var targets []*namespace
 		for _, n := range a {
@@ -420,6 +420,7 @@ func (in *Interp) deleteNS(ns *namespace) {
 			return
 		}
 	}
+	ns.dying = true
 	in.unsetNSVars(ns)
 	if ns.parent == nil {
 		// The global namespace goes with everything in it.

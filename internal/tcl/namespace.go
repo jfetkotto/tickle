@@ -16,6 +16,7 @@ type namespace struct {
 	path     []*namespace
 	unknown  []string
 	dead     bool
+	dying    bool      // being deleted
 	ooObj    *ooObject // the object this is the namespace of
 }
 

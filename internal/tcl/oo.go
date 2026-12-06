@@ -402,12 +402,6 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 	if o.class != nil {
 		o.class.instances = removeObj(o.class.instances, o)
 	}
-	if cur, ok := in.cmds[o.key]; ok && cur == o.cmd {
-		delete(in.cmds, o.key)
-		if viaMethod {
-			in.fireCommandTraces(cur, o.key, "", "delete")
-		}
-	}
 	delete(in.cmds, o.ns.prefix()+"my")
 	delete(in.cmds, o.ns.prefix()+"myclass")
 	for _, h := range o.helpers {
@@ -419,6 +413,12 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 	}
 	if !o.ns.dead && o.ns.parent != nil {
 		in.deleteNS(o.ns)
+	}
+	if cur, ok := in.cmds[o.key]; ok && cur == o.cmd {
+		delete(in.cmds, o.key)
+		if viaMethod {
+			in.fireCommandTraces(cur, o.key, "", "delete")
+		}
 	}
 	if first != nil && !viaMethod {
 		in.reportBG(first)
@@ -458,6 +458,9 @@ func listNames(names []string) string {
 // ooInvoke calls a method of o named by the second word of c.
 func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 	if o.dead {
+		if cur, ok := in.cmds[o.key]; ok && cur == o.cmd && len(c.Args) > 1 {
+			return "", ooErr("TCL OO NOMETHOD", "impossible to invoke method %q: no defined method or unknown method", c.Args[1])
+		}
 		return "", errorf("invalid command name %q", c.Args[0])
 	}
 	if len(c.Args) < 2 {
