@@ -557,9 +557,32 @@ func cmdThrow(in *Interp, c *Call) (string, error) {
 	return "", &Exception{Code: CodeError, Value: c.Args[2], ErrorCode: c.Args[1]}
 }
 
+func tryErr(msg string, code ...string) error {
+	e := errorf("%s", msg)
+	e.ErrorCode = "TCL OPERATION TRY " + strings.Join(code, " ")
+	return e
+}
+
+// during returns err with the options it superseded recorded under -during.
+func during(err error, old []string) error {
+	e, ok := err.(*Exception)
+	if !ok {
+		e = errorf("%v", err)
+	}
+	ne := *e
+	ne.Extra = nil
+	for i := 0; i+1 < len(e.Extra); i += 2 {
+		if e.Extra[i] != "-during" {
+			ne.Extra = append(ne.Extra, e.Extra[i], e.Extra[i+1])
+		}
+	}
+	ne.Extra = append(ne.Extra, "-during", JoinList(old))
+	return &ne
+}
+
 func cmdTry(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
-		return "", wrongArgs("try body ?handler...? ?finally script?")
+		return "", wrongArgs("try body ?handler ...? ?finally script?")
 	}
 	type handler struct {
 		kind string // on, trap
@@ -570,92 +593,159 @@ func cmdTry(in *Interp, c *Call) (string, error) {
 	}
 	var hs []handler
 	finally := -1
-	i := 2
-	for i < len(c.Args) {
-		switch c.Args[i] {
-		case "on", "trap":
-			if i+3 >= len(c.Args) {
-				return "", errorf("wrong # args to %q handler", c.Args[i])
+	fallthru := false
+	n := len(c.Args)
+	for i := 2; i < n; i++ {
+		kind, err := ensembleKind(c.Args[i], []string{"finally", "on", "trap"})
+		if err != nil {
+			return "", err
+		}
+		switch kind {
+		case "finally":
+			if i+2 < n {
+				return "", tryErr("finally clause must be last", "FINALLY", "NONTERMINAL")
+			} else if i+1 == n {
+				return "", tryErr(`wrong # args to finally clause: must be "... finally script"`, "FINALLY", "ARGUMENT")
 			}
-			h := handler{kind: c.Args[i], body: i + 3}
-			if h.kind == "on" {
+			i++
+			finally = i
+		default:
+			h := handler{kind: kind}
+			if i+4 > n {
+				if kind == "on" {
+					return "", tryErr(`wrong # args to on clause: must be "... on code variableList script"`, "ON", "ARGUMENT")
+				}
+				return "", tryErr(`wrong # args to trap clause: must be "... trap pattern variableList script"`, "TRAP", "ARGUMENT")
+			}
+			if kind == "on" {
 				code, ok := parseCode(c.Args[i+1])
 				if !ok {
-					return "", errorf("bad code %q: must be ok, error, return, break, continue, or an integer", c.Args[i+1])
+					return "", errorf("bad completion code %q: must be ok, error, return, break, continue, or an integer", c.Args[i+1])
 				}
 				h.code = code
 			} else {
+				h.code = CodeError
 				p, err := SplitList(c.Args[i+1])
 				if err != nil {
-					return "", err
+					return "", tryErr(fmt.Sprintf("bad prefix '%s': must be a list", c.Args[i+1]), "TRAP", "EXNFORMAT")
 				}
 				h.pat = p
 			}
 			vars, err := SplitList(c.Args[i+2])
-			if err != nil || len(vars) > 2 {
-				return "", errorf("bad variable list %q", c.Args[i+2])
+			if err != nil {
+				return "", err
 			}
 			h.vars = vars
+			h.body = i + 3
+			fallthru = c.Args[i+3] == "-"
 			hs = append(hs, h)
-			i += 4
-		case "finally":
-			if i+2 != len(c.Args) {
-				return "", wrongArgs("try body ?handler...? ?finally script?")
-			}
-			finally = i + 1
-			i += 2
-		default:
-			return "", errorf("bad handler %q: must be \"on code varlist body\", or \"trap pattern varlist body\"", c.Args[i])
+			i += 3
 		}
+	}
+	if fallthru {
+		return "", tryErr(`last non-finally clause must not have a body of "-"`, "BADFALLTHROUGH")
 	}
 	savedCur, savedDepth, savedCall := in.cur, in.depth, in.call
 	r, err := in.evalBody(c, 1)
 	in.cur, in.depth, in.call = savedCur, savedDepth, savedCall
+	if e, ok := err.(*Exception); ok && e.Code == CodeError && !c.inline {
+		addContext(err, "%q body line %d", c.Args[0], e.Line)
+	}
 	code, val, opts := exceptionInfo(r, err)
 	result, rerr := r, err
+	found := false
 	for k, h := range hs {
-		match := false
-		if h.kind == "on" {
-			match = h.code == code
-		} else if code == CodeError {
-			ec := ""
-			for j := 0; j+1 < len(opts); j += 2 {
-				if opts[j] == "-errorcode" {
-					ec = opts[j+1]
+		if !found {
+			if h.code != code {
+				continue
+			}
+			if code == CodeError {
+				ec := ""
+				for j := 0; j+1 < len(opts); j += 2 {
+					if opts[j] == "-errorcode" {
+						ec = opts[j+1]
+					}
+				}
+				el, lerr := SplitList(ec)
+				if lerr != nil || len(el) < len(h.pat) {
+					continue
+				}
+				ok := true
+				for j := range h.pat {
+					if el[j] != h.pat[j] {
+						ok = false
+					}
+				}
+				if !ok {
+					continue
 				}
 			}
-			el, _ := SplitList(ec)
-			match = len(h.pat) <= len(el)
-			for j := 0; match && j < len(h.pat); j++ {
-				match = el[j] == h.pat[j]
-			}
+			found = true
 		}
-		if !match {
+		if c.Args[h.body] == "-" {
 			continue
 		}
 		if len(h.vars) > 0 {
-			_ = in.SetVar(h.vars[0], val)
+			if verr := in.SetVar(h.vars[0], val); verr != nil {
+				result, rerr = "", during(verr, opts)
+				break
+			}
 		}
 		if len(h.vars) > 1 {
-			_ = in.SetVar(h.vars[1], JoinList(opts))
-		}
-		b := h.body
-		for k2 := k; c.Args[b] == "-"; {
-			k2++
-			if k2 >= len(hs) {
-				return "", errorf("no trailing body specified for handler fallthrough")
+			if verr := in.SetVar(h.vars[1], JoinList(opts)); verr != nil {
+				result, rerr = "", during(verr, opts)
+				break
 			}
-			b = hs[k2].body
 		}
-		result, rerr = in.evalBody(c, b)
+		result, rerr = in.evalBody(c, h.body)
+		if e, ok := rerr.(*Exception); ok && e.Code == CodeError {
+			if !c.inline {
+				addContext(rerr, "%q handler line %d", c.Args[0]+" ... "+c.Args[h.body-3], e.Line)
+			}
+			rerr = during(rerr, opts)
+		}
+		_ = k
 		break
 	}
 	if finally >= 0 {
-		if _, ferr := in.evalBody(c, finally); ferr != nil {
+		_, ferr := in.evalBody(c, finally)
+		if ferr != nil {
+			if e, ok := ferr.(*Exception); ok && e.Code == CodeError {
+				if !c.inline {
+					addContext(ferr, "%q body line %d", c.Args[0]+" ... finally", e.Line)
+				}
+				_, _, old := exceptionInfo(result, rerr)
+				return "", during(ferr, old)
+			}
 			return "", ferr
 		}
 	}
 	return result, rerr
+}
+
+// ensembleKind resolves an abbreviation of one of names, with Tcl's message
+// for a handler type.
+func ensembleKind(s string, names []string) (string, error) {
+	hit, n := "", 0
+	for _, nm := range names {
+		if nm == s {
+			return nm, nil
+		}
+		if s != "" && strings.HasPrefix(nm, s) {
+			hit = nm
+			n++
+		}
+	}
+	if n == 1 {
+		return hit, nil
+	}
+	kind := "bad"
+	if n > 1 {
+		kind = "ambiguous"
+	}
+	e := errorf("%s handler type %q: must be %s", kind, s, strings.Join(names[:len(names)-1], ", ")+", or "+names[len(names)-1])
+	e.ErrorCode = "TCL LOOKUP INDEX handler type " + QuoteElement(s, false)
+	return "", e
 }
 
 // ---- apply ----

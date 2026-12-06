@@ -8,7 +8,7 @@ apply.test 21
 cmdIL.test 155
 concat.test 9
 dict.test 315
-error.test 286
+error.test 302
 eval.test 12
 expr-old.test 430
 expr.test 2134
