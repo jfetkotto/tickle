@@ -239,6 +239,8 @@ type Interp struct {
 	ev          *eventState
 	sysEncoding string
 	oo          *ooState
+	forceCmd    *command
+	tailOut     *tailcallInfo
 	nextOO      *ooCall
 	rng         *rngState
 }
@@ -784,6 +786,15 @@ func (in *Interp) Call(args ...string) (string, error) {
 func (in *Interp) invoke(c *Call) (string, error) {
 	name := c.Args[0]
 	cmd, _, ok := in.findCmd(name)
+	if fc := in.forceCmd; fc != nil {
+		in.forceCmd = nil
+		cmd, ok = fc, true
+	}
+	if !ok && in.cur.ns.dead && !strings.HasPrefix(name, "::") {
+		e := errorf("namespace %q not found", in.cur.ns.name)
+		e.ErrorCode = "TCL LOOKUP NAMESPACE " + in.cur.ns.name
+		return "", e
+	}
 	if !ok {
 		h := in.cur.ns.unknown
 		if h == nil {

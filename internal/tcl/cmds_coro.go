@@ -1,7 +1,5 @@
 package tcl
 
-import "fmt"
-
 // Coroutines run on their own goroutine, but only one goroutine runs at a
 // time: control passes over channels, and the interpreter's stack-like state
 // is swapped as it does.
@@ -200,14 +198,19 @@ func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
 	return r.val, r.err
 }
 
-// tailcallErr unwinds the running procedure so its caller can run a command in
-// its place.
-type tailcallErr struct{ words []string }
-
-func (e *tailcallErr) Error() string { return fmt.Sprint("tailcall ", e.words) }
+// tailcallInfo is a command a procedure frame runs, in its caller's place,
+// once the frame has returned.
+type tailcallInfo struct {
+	words []string
+	cmd   *command
+}
 
 func cmdTailcall(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 2 {
+	if len(c.Args) == 1 {
+		if in.cur.tail != nil {
+			in.cur.tail = nil
+			return "", nil
+		}
 		return "", wrongArgs("tailcall command ?arg ...?")
 	}
 	if in.cur == in.global || in.cur.nsFrame {
@@ -215,11 +218,12 @@ func cmdTailcall(in *Interp, c *Call) (string, error) {
 		e.ErrorCode = "TCL TAILCALL ILLEGAL"
 		return "", e
 	}
-	words := append([]string(nil), c.Args[1:]...)
-	if _, key, ok := in.findCmd(words[0]); ok {
-		words[0] = "::" + key
+	tc := &tailcallInfo{words: append([]string(nil), c.Args[1:]...)}
+	if cmd, _, ok := in.findCmd(tc.words[0]); ok {
+		tc.cmd = cmd
 	}
-	return "", &tailcallErr{words}
+	in.cur.tail = tc
+	return "", &Exception{Code: CodeReturn, ReturnCode: CodeOK, Level: 1}
 }
 
 func registerCoro(in *Interp) {

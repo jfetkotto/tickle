@@ -57,6 +57,8 @@ type frame struct {
 	links map[string]bool
 	// oo is the method call the frame runs, for self and next.
 	oo *ooCall
+	// tail is a pending tailcall, run once the procedure has returned.
+	tail *tailcallInfo
 }
 
 func (f *frame) markLink(name string) {
@@ -356,13 +358,19 @@ func (in *Interp) VarNames() []string {
 
 // callProc runs a user defined procedure.
 func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
+	in.tailOut = nil
 	r, err := in.callProcBody(p, c)
-	for err != nil {
-		tc, ok := err.(*tailcallErr)
-		if !ok {
-			break
+	tc := in.tailOut
+	in.tailOut = nil
+	if tc != nil && err == nil {
+		// The procedure is gone: run the command in its caller's place.
+		if p.ns != nil && p.ns.dead {
+			e := errorf("namespace %q not found", p.ns.name)
+			e.ErrorCode = "TCL LOOKUP NAMESPACE " + p.ns.name
+			return "", e
 		}
-		r, err = in.Eval(JoinList(tc.words))
+		in.forceCmd = tc.cmd
+		r, err = in.invoke(&Call{Args: tc.words, expanded: true})
 	}
 	return r, err
 }
@@ -416,6 +424,7 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 		typ, file = "source", p.file
 	}
 	defer func() {
+		in.tailOut = f.tail
 		in.unsetLocals(f)
 		in.cur = saved
 		in.execFrame, in.execProc, in.execLambda = sf, sp, sl
