@@ -140,3 +140,55 @@ func TestExtraCommandsAgainstTclsh(t *testing.T) {
 	}
 	compareBatch(t, scripts)
 }
+
+func TestTraceConstAgainstTclsh(t *testing.T) {
+	if _, err := exec.LookPath("tclsh"); err != nil {
+		t.Skip("tclsh not installed")
+	}
+	pre := `proc tr {args} {lappend ::log $args}; set ::log {}; `
+	body := []string{
+		`trace add variable x write tr; set x 1; set x 2; set ::log`,
+		`trace add variable x read tr; set x 1; set y $x; set ::log`,
+		`set x 1; trace add variable x {read write unset} tr; set x 2; set x; unset x; set ::log`,
+		`trace add variable x unset tr; set x 1; unset x; set ::log`,
+		`trace add variable x read tr; lappend x a; set ::log`,
+		`trace add variable x read tr; append x a; set ::log`,
+		`trace add variable x write tr; append x a; incr x; set ::log`,
+		`trace add variable x read tr; catch {incr x}; set ::log`,
+		`set a(1) 1; trace add variable a read tr; set a(1); set a(2) 5; catch {set a(3)}; set ::log`,
+		`set a(1) 1; trace add variable a(1) write tr; set a(1) 2; set a(2) 3; set ::log`,
+		`set a(1) 1; trace add variable a {write unset} tr; set a(1) 2; unset a(1); unset a; set ::log`,
+		`set a(1) 1; set a(2) 2; trace add variable a(1) unset tr; trace add variable a unset tr; unset a; set ::log`,
+		`trace add variable x write tr; trace add variable x write tr2; proc tr2 {args} {lappend ::log [list two $args]}; set x 1; set ::log`,
+		`trace add variable x write tr; trace info variable x`,
+		`trace add variable x {read write} tr; trace info variable x`,
+		`trace add variable x write tr; trace remove variable x write tr; set x 1; list [trace info variable x] $::log`,
+		`trace variable x rw tr; trace vinfo x`,
+		`trace variable x w tr; set x 1; trace vdelete x w tr; set x 2; set ::log`,
+		`trace add variable x write {error boom}; list [catch {set x 1} m] $m [set x]`,
+		`trace add variable x read {error boom}; set x 1; list [catch {set x} m] $m`,
+		`proc p {} {trace add variable v unset tr; set v 1}; p; set ::log`,
+		`proc p {} {global g; trace add variable g write tr; set g 1}; p; set g 2; set ::log`,
+		`proc p {} {upvar 1 g l; trace add variable l write tr; set l 1}; p; set g; set ::log`,
+		`trace add variable x write {set ::z}; set x 1`,
+		`trace add variable x read tr; info exists x; set ::log`,
+		`trace add variable x read {unset ::x; list}; set x 1; catch {set x} m; set m`,
+		`trace add variable x read {set ::x 9; list}; set x 1; set x`,
+		`trace add variable x write {set ::x 9; list}; set x 1; set x`,
+		`trace add variable x wrong tr`, `trace add variable x {} tr`, `trace add variable x`, `trace add bogus x read tr`, `trace`, `trace bogus`, `trace add`,
+		`trace info variable nosuch`, `trace add variable x(1) read tr; set x(1) 1; set x(1); set ::log`,
+		`const A 1; list [catch {set A 2} m] $m`, `const A 1; list [catch {unset A} m] $m [info exists A]`, `const A 1; unset -nocomplain A; set A`,
+		`const A 1; list [catch {append A x} m] $m`, `const A 1; list [catch {incr A} m] $m`, `const A 1; list [catch {lappend A x} m] $m`,
+		`const A 1; const A 2; set A`, `const`, `const A`, `const A 1 2`, `const a(1) 2`, `array set X {a b}; const X 1`,
+		`const ::nosuchns::x 10`, `proc p {} {const L 1; catch {set L 2} m; set m}; p`, `const A {a 1}; catch {dict set A a 2} m; set m`,
+		`trace add variable X write tr; const X gorp; list $::log [set X]`, `trace add variable X write {error bad}; catch {const X 1} m; list $m [catch {set X 2}]`,
+		`trace add variable X read tr; const X gorp; list $X $X $::log`,
+		`const A 1; upvar 0 A B; catch {set B 2} m; set m`, `const A 1; catch {array set A {a 1}} m; set m`, `const A 1; info exists A`,
+		`namespace eval n {const X 1}; catch {set n::X 2} m; set m`,
+	}
+	var scripts []string
+	for _, b := range body {
+		scripts = append(scripts, pre+b)
+	}
+	compareBatch(t, scripts)
+}

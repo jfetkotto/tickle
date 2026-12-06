@@ -12,6 +12,16 @@ type variable struct {
 	arr     map[string]string
 	isArray bool
 	defined bool // a scalar that has been set
+	// isConst marks a constant made by const. consts marks constant elements.
+	isConst bool
+	consts  map[string]bool
+	// traces apply to the variable (for an array, to all its elements);
+	// elemTraces to single elements. tracing is set while one runs.
+	traces     []*varTrace
+	elemTraces map[string][]*varTrace
+	tracing    bool
+	// home is the frame whose exit unsets the variable, when it is local.
+	home *frame
 }
 
 type frame struct {
@@ -50,41 +60,83 @@ func (in *Interp) lookup(name string, create bool) *variable {
 	v := m[tail]
 	if v == nil && create {
 		v = &variable{}
+		if !strings.Contains(name, "::") {
+			v.home = in.cur
+		}
 		m[tail] = v
 	}
 	return v
 }
 
-// GetVar reads a variable, which may be "name" or "name(index)".
-func (in *Interp) GetVar(full string) (string, error) {
+// readVar reads a variable. A variable or element that does not exist is
+// reported by exists being false, not as an error. Read traces run first when
+// fire is set, so a trace may create the value, as in Tcl.
+func (in *Interp) readVar(full string, fire bool) (val string, exists bool, err error) {
 	name, idx, elem := splitVarName(full)
 	v := in.lookup(name, false)
+	if v == nil {
+		return "", false, nil
+	}
+	if fire && v.hasTraces() {
+		if err := in.runTraces(v, name, idx, elem, "read", "can't read "+quote(full)); err != nil {
+			return "", false, err
+		}
+		// A trace may have unset the variable.
+		if v = in.lookup(name, false); v == nil {
+			return "", false, nil
+		}
+	}
 	if elem {
-		if v == nil || !v.isArray {
-			if v != nil && v.defined {
-				return "", errorf("can't read %q: variable isn't array", full)
-			}
-			return "", errorf("can't read %q: no such variable", full)
+		if !v.isArray {
+			return "", false, nil
 		}
 		s, ok := v.arr[idx]
-		if !ok {
-			return "", errorf("can't read %q: no such element in array", full)
-		}
-		return s, nil
-	}
-	if v == nil || (!v.defined && !v.isArray) {
-		return "", errorf("can't read %q: no such variable", full)
+		return s, ok, nil
 	}
 	if v.isArray {
-		return "", errorf("can't read %q: variable is array", full)
+		return "", false, errorf("can't read %q: variable is array", full)
 	}
-	return v.val, nil
+	return v.val, v.defined, nil
+}
+
+func quote(s string) string { return `"` + s + `"` }
+
+// GetVar reads a variable, which may be "name" or "name(index)".
+func (in *Interp) GetVar(full string) (string, error) {
+	s, ok, err := in.readVar(full, true)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", in.noSuchVar(full, "read")
+	}
+	return s, nil
+}
+
+// noSuchVar is the error for reading or unsetting something that is not set.
+func (in *Interp) noSuchVar(full, op string) error {
+	name, _, elem := splitVarName(full)
+	if elem {
+		if v := in.lookup(name, false); v != nil && v.isArray {
+			e := errorf("can't %s %q: no such element in array", op, full)
+			e.ErrorCode = "TCL READ VARNAME"
+			return e
+		} else if v != nil && v.defined {
+			return errorf("can't %s %q: variable isn't array", op, full)
+		}
+	}
+	e := errorf("can't %s %q: no such variable", op, full)
+	e.ErrorCode = "TCL LOOKUP VARNAME " + name
+	return e
 }
 
 // SetVar assigns a variable, which may be "name" or "name(index)".
 func (in *Interp) SetVar(full, val string) error {
 	name, idx, elem := splitVarName(full)
 	v := in.lookup(name, true)
+	if v.isConst && !(elem && v.defined) {
+		return constErr("set", full)
+	}
 	if elem {
 		if v.defined {
 			return errorf("can't set %q: variable isn't array", full)
@@ -93,19 +145,39 @@ func (in *Interp) SetVar(full, val string) error {
 			v.isArray = true
 			v.arr = map[string]string{}
 		}
+		if c, ok := v.consts[idx]; ok && c {
+			return constErr("set", full)
+		}
 		v.arr[idx] = val
-		return nil
+	} else {
+		if v.isArray {
+			return errorf("can't set %q: variable is array", full)
+		}
+		v.val = val
+		v.defined = true
 	}
-	if v.isArray {
-		return errorf("can't set %q: variable is array", full)
+	if v.hasTraces() {
+		return in.runTraces(v, name, idx, elem, "write", "can't set "+quote(full))
 	}
-	v.val = val
-	v.defined = true
 	return nil
 }
 
-// VarExists reports whether a variable (or array element) is set.
-func (in *Interp) VarExists(full string) bool {
+func constErr(op, full string) *Exception {
+	e := errorf("can't %s %q: variable is a constant", op, full)
+	switch op {
+	case "unset":
+		e.ErrorCode = "TCL UNSET CONST"
+	case "incr":
+		e.ErrorCode = "TCL WRITE CONST"
+	default:
+		e.ErrorCode = "TCL WRITE VARNAME"
+	}
+	return e
+}
+
+// varDefined reports whether a variable (or array element) is set, without
+// running traces. An array counts as set.
+func (in *Interp) varDefined(full string) bool {
 	name, idx, elem := splitVarName(full)
 	v := in.lookup(name, false)
 	if v == nil {
@@ -121,6 +193,13 @@ func (in *Interp) VarExists(full string) bool {
 	return v.defined || v.isArray
 }
 
+// VarExists is varDefined after running read traces, as Tcl's info exists
+// does.
+func (in *Interp) VarExists(full string) bool {
+	_, _, _ = in.readVar(full, true)
+	return in.varDefined(full)
+}
+
 // UnsetVar removes a variable or an array element.
 func (in *Interp) UnsetVar(full string) error {
 	name, idx, elem := splitVarName(full)
@@ -132,6 +211,9 @@ func (in *Interp) UnsetVar(full string) error {
 	if v == nil || (!v.defined && !v.isArray) {
 		return errorf("can't unset %q: no such variable", full)
 	}
+	if v.isConst {
+		return constErr("unset", full)
+	}
 	if elem {
 		if !v.isArray {
 			return errorf("can't unset %q: variable isn't array", full)
@@ -140,9 +222,16 @@ func (in *Interp) UnsetVar(full string) error {
 			return errorf("can't unset %q: no such element in array", full)
 		}
 		delete(v.arr, idx)
+		if v.hasTraces() {
+			in.unsetTraces(v, name, idx, true)
+		}
+		delete(v.elemTraces, idx)
 		return nil
 	}
 	delete(m, tail)
+	if v.hasTraces() {
+		in.unsetAll(v, name)
+	}
 	return nil
 }
 
@@ -174,12 +263,12 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 			if i < len(args) {
 				rest = args[i:]
 			}
-			f.vars["args"] = &variable{val: JoinList(rest), defined: true}
+			f.vars["args"] = &variable{val: JoinList(rest), defined: true, home: f}
 			args = nil
 		case i < len(args):
-			f.vars[pr.name] = &variable{val: args[i], defined: true}
+			f.vars[pr.name] = &variable{val: args[i], defined: true, home: f}
 		case pr.hasDef:
-			f.vars[pr.name] = &variable{val: pr.def, defined: true}
+			f.vars[pr.name] = &variable{val: pr.def, defined: true, home: f}
 		default:
 			return "", errorf("wrong # args: should be %q", p.usage())
 		}
@@ -189,7 +278,7 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 	}
 	saved := in.cur
 	in.cur = f
-	defer func() { in.cur = saved }()
+	defer func() { in.unsetLocals(f); in.cur = saved }()
 	s, err := in.parseBodyAt(p)
 	if err != nil {
 		return "", err

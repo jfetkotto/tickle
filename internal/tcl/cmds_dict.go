@@ -167,7 +167,7 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		cur := ""
-		if in.VarExists(a[0]) {
+		if in.varDefined(a[0]) {
 			cur, _ = in.GetVar(a[0])
 		}
 		r, err := dictSetPath(cur, a[1:len(a)-1], a[len(a)-1])
@@ -180,7 +180,7 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		cur := ""
-		if in.VarExists(a[0]) {
+		if in.varDefined(a[0]) {
 			cur, _ = in.GetVar(a[0])
 		}
 		r, err := dictUnsetPath(cur, a[1:])
@@ -261,7 +261,7 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		cur := ""
-		if in.VarExists(a[0]) {
+		if in.varDefined(a[0]) {
 			cur, _ = in.GetVar(a[0])
 		}
 		d, err := parseDict(cur)
@@ -419,7 +419,7 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 		if err == nil {
 			d, _ = parseDict(cur)
 			for i := 1; i+1 < len(a)-1; i += 2 {
-				if in.VarExists(a[i+1]) {
+				if in.varDefined(a[i+1]) {
 					v, _ := in.GetVar(a[i+1])
 					d.set(a[i], v)
 				} else {
@@ -453,7 +453,7 @@ func cmdDict(in *Interp, c *Call) (string, error) {
 		}
 		r, bodyErr := in.evalBody(c, len(c.Args)-1)
 		for _, k := range d.keys {
-			if in.VarExists(k) {
+			if in.varDefined(k) {
 				v, _ := in.GetVar(k)
 				d.set(k, v)
 			} else {
@@ -558,14 +558,16 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 		if v == nil {
 			v = in.lookup(name, true)
 		}
-		if v.defined {
+		if v.defined && !v.isConst {
 			return "", errorf("can't array set %q: variable isn't array", name)
 		}
-		if !v.isArray {
+		if !v.isArray && !v.defined {
 			v.isArray, v.arr = true, map[string]string{}
 		}
 		for i := 0; i < len(l); i += 2 {
-			v.arr[l[i]] = l[i+1]
+			if err := in.SetVar(name+"("+l[i]+")", l[i+1]); err != nil {
+				return "", err
+			}
 		}
 		return "", nil
 	case "unset":

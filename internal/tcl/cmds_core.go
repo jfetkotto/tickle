@@ -29,7 +29,7 @@ func registerCore(in *Interp) {
 		"break": cmdBreak, "continue": cmdContinue, "return": cmdReturn, "error": cmdError,
 		"catch": cmdCatch, "proc": cmdProc, "global": cmdGlobal, "upvar": cmdUpvar,
 		"uplevel": cmdUplevel, "eval": cmdEval, "puts": cmdPuts, "info": cmdInfo,
-		"rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
+		"trace": cmdTrace, "const": cmdConst, "rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
 	} {
 		in.Register(name, fn)
 	}
@@ -91,11 +91,9 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 		inc = n
 	}
 	cur := intNum(0)
-	if in.VarExists(c.Args[1]) {
-		s, err := in.GetVar(c.Args[1])
-		if err != nil {
-			return "", err
-		}
+	if s, ok, err := in.readVar(c.Args[1], true); err != nil {
+		return "", err
+	} else if ok {
 		n, ok := parseNumber(s)
 		if !ok || !n.isInt() {
 			return "", errorf("expected integer but got %q", s)
@@ -104,6 +102,9 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	}
 	r := arith("+", cur, inc).n.String()
 	if err := in.SetVar(c.Args[1], r); err != nil {
+		if e, ok := err.(*Exception); ok && e.ErrorCode == "TCL WRITE VARNAME" && strings.HasSuffix(e.Value, "variable is a constant") {
+			return "", constErr("incr", c.Args[1])
+		}
 		return "", err
 	}
 	return r, nil
@@ -139,11 +140,9 @@ func cmdAppend(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	cur := ""
-	if in.VarExists(c.Args[1]) {
-		s, err := in.GetVar(c.Args[1])
-		if err != nil {
-			return "", err
-		}
+	if s, ok, err := in.readVar(c.Args[1], false); err != nil {
+		return "", err
+	} else if ok {
 		cur = s
 	}
 	cur += strings.Join(c.Args[2:], "")

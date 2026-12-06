@@ -41,6 +41,17 @@ func parseIndex(s string, length int) (int, error) {
 	if n, err := strconv.Atoi(s); err == nil {
 		return n, nil
 	}
+	if v, ok := parseNumber(s); ok && v.isInt() {
+		// Hex, octal, binary and huge integers: saturate far outside any list.
+		const far = 1 << 60
+		if !v.big().IsInt64() || v.big().Int64() > far {
+			if v.big().Sign() < 0 {
+				return -far, nil
+			}
+			return far, nil
+		}
+		return int(v.big().Int64()), nil
+	}
 	for i := 1; i < len(s); i++ {
 		if s[i] == '+' || s[i] == '-' {
 			a, err1 := strconv.Atoi(s[:i])
@@ -104,11 +115,9 @@ func cmdLappend(in *Interp, c *Call) (string, error) {
 		return "", wrongArgs("lappend varName ?value ...?")
 	}
 	var l []string
-	if in.VarExists(c.Args[1]) {
-		s, err := in.GetVar(c.Args[1])
-		if err != nil {
-			return "", err
-		}
+	if s, ok, err := in.readVar(c.Args[1], true); err != nil {
+		return "", err
+	} else if ok {
 		l, err = SplitList(s)
 		if err != nil {
 			return "", err
