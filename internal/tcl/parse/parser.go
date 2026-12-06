@@ -258,6 +258,8 @@ func (p *parser) braced(w *Word, inBracket bool) {
 	w.InnerPos = p.position(contentStart, contentStart)
 	depth := 1
 	var sb strings.Builder
+	type shrink struct{ src, by int }
+	var shrinks []shrink
 	for !p.eof() {
 		c := p.src[p.pos]
 		switch c {
@@ -266,10 +268,12 @@ func (p *parser) braced(w *Word, inBracket bool) {
 				if p.src[p.pos+1] == '\n' {
 					w.Conts = append(w.Conts, sb.Len())
 					sb.WriteByte(' ')
+					at := p.pos
 					p.pos += 2
 					for !p.eof() && (p.src[p.pos] == ' ' || p.src[p.pos] == '\t') {
 						p.pos++
 					}
+					shrinks = append(shrinks, shrink{at, p.pos - at - 1})
 					continue
 				}
 				sb.WriteByte(c)
@@ -288,6 +292,20 @@ func (p *parser) braced(w *Word, inBracket bool) {
 			if depth == 0 {
 				end := p.pos
 				p.pos++
+				// Continuations already collapsed by an enclosing word still
+				// count as lines inside this one.
+				for _, k := range p.conts {
+					if k >= contentStart && k < end {
+						off := k - contentStart
+						for _, sh := range shrinks {
+							if sh.src < k {
+								off -= sh.by
+							}
+						}
+						w.Conts = append(w.Conts, off)
+					}
+				}
+				sort.Ints(w.Conts)
 				w.Parts = []Part{&Literal{Text: sb.String(), Pos: p.position(contentStart, end)}}
 				p.checkWordEnd(open, "close-brace", inBracket)
 				return
