@@ -454,7 +454,17 @@ func (in *Interp) deleteNS(ns *namespace) {
 			if cur, ok := in.cmds[k]; !ok || cur != cmd {
 				continue
 			}
-			in.fireCommandTraces(cmd, k, "", "delete")
+			if in.cur.ns == ns && len(cmd.ctraces) > 0 {
+				// Deleting the namespace in use: the traces see the
+				// command as already gone.
+				delete(in.cmds, k)
+				in.fireCommandTraces(cmd, k, "", "delete")
+				if _, back := in.cmds[k]; !back {
+					in.cmds[k] = cmd
+				}
+			} else {
+				in.fireCommandTraces(cmd, k, "", "delete")
+			}
 			if cmd.onDelete != nil {
 				cmd.onDelete()
 			}
