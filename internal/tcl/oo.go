@@ -842,6 +842,9 @@ func (in *Interp) registerOOBuiltins() {
 		return "", ooErr("TCL LOOKUP METHOD "+name, "unknown method %q: must be %s", name, listNames(names))
 	})
 	in.addBuiltin(st.object, "<cloned>", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		if len(args) != 1 {
+			return "", wrongArgs(cc.disp() + " <cloned> originObject")
+		}
 		return "", nil
 	})
 	create := func(in *Interp, cc *ooCall, args []string, withNS bool) (string, error) {

@@ -553,6 +553,25 @@ func cmdOOCopy(in *Interp, c *Call) (string, error) {
 		}
 		o.ns.vars[n] = nv
 	}
+	// Procedures in the source's namespace are copied too.
+	sp, dp := src.ns.prefix(), o.ns.prefix()
+	for k, cmd := range in.cmds {
+		if cmd.proc == nil || !strings.HasPrefix(k, sp) || strings.Contains(k[len(sp):], "::") {
+			continue
+		}
+		cp := *cmd
+		pp := *cmd.proc
+		pp.ns = o.ns
+		cp.proc = &pp
+		cp.name = dp + k[len(sp):]
+		in.cmds[cp.name] = &cp
+	}
+	if chain := o.methodChain("<cloned>"); len(chain) > 0 {
+		cc := &ooCall{obj: o, chain: chain, name: "<cloned>", typed: o.name, caller: in.curOOCall()}
+		if _, err := in.ooRun(cc, []string{src.name}); err != nil {
+			return "", err
+		}
+	}
 	return o.name, nil
 }
 
