@@ -55,6 +55,8 @@ type frame struct {
 	fake bool
 	// links are the names in vars that upvar linked to another variable.
 	links map[string]bool
+	// oo is the method call the frame runs, for self and next.
+	oo *ooCall
 }
 
 func (f *frame) markLink(name string) {
@@ -372,6 +374,12 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 	f := newFrame(in.cur, in.cur.level+1, p.ns)
 	f.procName = p.name
 	f.args = c.Args
+	cc := in.nextOO
+	in.nextOO = nil
+	if cc != nil {
+		f.oo = cc
+		f.ns = cc.obj.ns
+	}
 	args := c.Args[1+p.skip:]
 	for _, pr := range p.params {
 		f.order = append(f.order, pr.name)
@@ -395,6 +403,9 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 	}
 	if len(args) > len(p.params) && !(len(p.params) > 0 && p.params[len(p.params)-1].name == "args") {
 		return "", wrongArgs(p.usage(procLabel(p, c)))
+	}
+	if cc != nil {
+		in.ooLinkVars(f, cc)
 	}
 	saved := in.cur
 	in.cur = f
@@ -429,6 +440,18 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 				text = text[:60] + "..."
 			}
 			addContext(e, "lambda term %q line %d", text, e.Line)
+		} else if cc != nil {
+			m := cc.chain[cc.idx]
+			switch {
+			case m.owner != nil && cc.name == "<constructor>":
+				addContext(e, "class %q constructor line %d", m.owner.obj.name, e.Line)
+			case m.owner != nil && cc.name == "<destructor>":
+				addContext(e, "class %q destructor line %d", m.owner.obj.name, e.Line)
+			case m.owner != nil:
+				addContext(e, "class %q method %q line %d", m.owner.obj.name, cc.name, e.Line)
+			default:
+				addContext(e, "object %q method %q line %d", cc.obj.name, cc.name, e.Line)
+			}
 		} else {
 			addContext(e, "procedure %q line %d", f.args[0], e.Line)
 		}
@@ -497,6 +520,12 @@ func (in *Interp) parseBodyAt(p *procDef) (s *scriptT, err error) {
 // procLabel is the name a procedure's usage message starts with: the words
 // it was invoked by, and for a lambda the apply command with its argument.
 func procLabel(p *procDef, c *Call) string {
+	if p.method {
+		if p.skip == 1 {
+			return c.Args[0] + " " + c.Args[1]
+		}
+		return c.Args[0]
+	}
 	if p.name == "apply lambdaExpr" {
 		return JoinList([]string{c.Args[0]}) + " lambdaExpr"
 	}

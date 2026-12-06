@@ -153,6 +153,8 @@ type command struct {
 	// onDelete runs when the command is deleted.
 	onDelete func()
 	coro     *coro
+	ooObj    *ooObject
+	ooKind   string
 }
 
 type aliasDef struct{}
@@ -168,6 +170,7 @@ type procDef struct {
 	// location; lambda is the lambda expression of an apply.
 	abs    bool
 	lambda string
+	method bool
 	ns     *namespace
 	// body word position, so errors inside point at the right line.
 	bodyPos diag.Position
@@ -235,6 +238,8 @@ type Interp struct {
 	pkg         *pkgState
 	ev          *eventState
 	sysEncoding string
+	oo          *ooState
+	nextOO      *ooCall
 	rng         *rngState
 }
 
@@ -265,6 +270,7 @@ func New(opts Options) *Interp {
 	registerCoro(in)
 	in.Register("package", cmdPackage)
 	registerEvents(in)
+	in.registerOO()
 	registerEncoding(in)
 	registerTime(in)
 	for k, v := range map[string]string{

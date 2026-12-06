@@ -851,6 +851,9 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 			cmd.proc = &p
 		}
 		in.cmds[nw] = cmd
+		if cmd.ooObj != nil && cmd.ooKind == "object" {
+			cmd.ooObj.name, cmd.ooObj.key = "::"+nw, nw
+		}
 		in.fireCommandTraces(cmd, old, nw, "rename")
 		if cmd.ensemble != nil {
 			cmd.ensemble.key = nw

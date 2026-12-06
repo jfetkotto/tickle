@@ -1,0 +1,684 @@
+package tcl
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// TclOO: classes and objects. Objects are commands; methods run as
+// procedures in the object's namespace with the declared variables linked.
+
+type ooMethod struct {
+	name    string
+	proc    *procDef
+	forward []string
+	builtin func(in *Interp, cc *ooCall, args []string) (string, error)
+	public  bool
+	private bool
+	owner   *ooClass  // declaring class, nil for an object method
+	ownerO  *ooObject // declaring object for an object method
+	kind    string    // "method", "constructor", "destructor", "filter"
+}
+
+type ooClass struct {
+	obj       *ooObject
+	supers    []*ooClass
+	subs      []*ooClass
+	methods   map[string]*ooMethod
+	ctor      *ooMethod
+	dtor      *ooMethod
+	vars      []string
+	privVars  []string
+	mixins    []*ooClass
+	mixinOf   []*ooClass
+	filters   []string
+	instances []*ooObject
+}
+
+type ooObject struct {
+	name    string // qualified command name with leading ::
+	key     string // key in Interp.cmds
+	ns      *namespace
+	class   *ooClass
+	cls     *ooClass // set when the object is itself a class
+	methods map[string]*ooMethod
+	mixins  []*ooClass
+	filters []string
+	vars    []string
+	dead    bool
+	cmd     *command
+}
+
+// ooCall is one method call in progress: the chain of implementations and the
+// one that is running.
+type ooCall struct {
+	obj      *ooObject
+	chain    []*ooMethod
+	idx      int
+	name     string
+	nfilters int
+	caller   *ooCall
+	label    string
+	typed    string // the object name as the caller wrote it
+}
+
+type ooState struct {
+	next    int
+	object  *ooClass
+	class   *ooClass
+	helpers *namespace
+	defNS   *namespace
+	objNS   *namespace
+	def     []*ooDef
+	byKey   map[string]*ooObject
+}
+
+type ooDef struct {
+	obj    *ooObject
+	cls    *ooClass // nil for objdefine
+	object bool
+}
+
+func (in *Interp) ooState() *ooState { return in.oo }
+
+func ooErr(code string, format string, args ...any) *Exception {
+	e := errorf(format, args...)
+	e.ErrorCode = code
+	return e
+}
+
+func (cc *ooCall) disp() string {
+	if cc.typed != "" {
+		return cc.typed
+	}
+	return cc.obj.name
+}
+
+func (o *ooObject) classChainOf() []*ooClass {
+	if o.class == nil {
+		return nil
+	}
+	return expandClass(o.class)
+}
+
+// expandClass is the class followed by its mixins and superclasses, with each
+// class once, at its last position.
+func expandClass(c *ooClass) []*ooClass {
+	var raw []*ooClass
+	var walk func(c *ooClass)
+	walk = func(c *ooClass) {
+		raw = append(raw, c)
+		for _, m := range c.mixins {
+			walk(m)
+		}
+		for _, s := range c.supers {
+			walk(s)
+		}
+	}
+	walk(c)
+	seen := map[*ooClass]bool{}
+	var rev []*ooClass
+	for i := len(raw) - 1; i >= 0; i-- {
+		if !seen[raw[i]] {
+			seen[raw[i]] = true
+			rev = append(rev, raw[i])
+		}
+	}
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	return rev
+}
+
+func (o *ooObject) allFilters() []string {
+	out := append([]string(nil), o.filters...)
+	for _, c := range o.classChainOf() {
+		out = append(out, c.filters...)
+	}
+	for _, m := range o.mixins {
+		for _, c := range expandClass(m) {
+			out = append(out, c.filters...)
+		}
+	}
+	return out
+}
+
+// methodChain lists the implementations of a method in call order.
+func (o *ooObject) methodChain(name string) []*ooMethod {
+	var out []*ooMethod
+	for _, m := range o.mixins {
+		for _, c := range expandClass(m) {
+			if mm := c.methods[name]; mm != nil {
+				out = append(out, mm)
+			}
+		}
+	}
+	if mm := o.methods[name]; mm != nil {
+		out = append(out, mm)
+	}
+	for _, c := range o.classChainOf() {
+		if mm := c.methods[name]; mm != nil {
+			out = append(out, mm)
+		}
+	}
+	return out
+}
+
+// publicMethods names the methods that can be called from outside.
+func (o *ooObject) methodNames(all, private bool) []string {
+	seen := map[string]bool{}
+	hide := map[string]bool{}
+	consider := func(ms map[string]*ooMethod) {
+		for n, m := range ms {
+			if hide[n] || seen[n] {
+				continue
+			}
+			if m.private && !private {
+				hide[n] = true
+				continue
+			}
+			if !m.public && !m.private && !all {
+				hide[n] = true
+				continue
+			}
+			seen[n] = true
+		}
+	}
+	for _, m := range o.mixins {
+		for _, c := range expandClass(m) {
+			consider(c.methods)
+		}
+	}
+	consider(o.methods)
+	for _, c := range o.classChainOf() {
+		consider(c.methods)
+	}
+	var out []string
+	for n := range seen {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (in *Interp) qualifyCmd(name string) (key, full string) {
+	if strings.HasPrefix(name, "::") {
+		key = strings.TrimLeft(name, ":")
+	} else {
+		key = in.cur.ns.prefix() + name
+	}
+	return key, "::" + key
+}
+
+func (in *Interp) newOONamespace(nsName string) *namespace {
+	segs := nsSegments(nsName)
+	ns := in.globalNS.walk(segs, true)
+	ns.path = []*namespace{in.oo.helpers}
+	return ns
+}
+
+// ooCreateObject makes an object of cls named name. extraNS names its
+// namespace when given.
+func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, error) {
+	key, full := in.qualifyCmd(name)
+	if _, ok := in.cmds[key]; ok {
+		return nil, ooErr("TCL OO OVERWRITE_OBJECT", "can't create object %q: command already exists with that name", name)
+	}
+	st := in.oo
+	if nsName == "" {
+		st.next++
+		nsName = "::oo::Obj" + strconv.Itoa(st.next)
+	} else if _, ok := in.findNSExact(nsName); ok {
+		return nil, ooErr("TCL OO NAMESPACE_IN_USE", "%s already exists", nsName)
+	}
+	o := &ooObject{name: full, key: key, class: cls, methods: map[string]*ooMethod{}}
+	o.ns = in.newOONamespace(nsName)
+	cmd := &command{name: key, ooObj: o, ooKind: "object"}
+	cmd.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, true) }
+	cmd.onDelete = func() { in.ooDestroy(o, false) }
+	o.cmd = cmd
+	in.cmds[key] = cmd
+	my := &command{name: o.ns.prefix() + "my", ooObj: o, ooKind: "privateObject"}
+	my.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, false) }
+	in.cmds[o.ns.prefix()+"my"] = my
+	if cls != nil {
+		cls.instances = append(cls.instances, o)
+	}
+	return o, nil
+}
+
+func (in *Interp) findNSExact(name string) (*namespace, bool) {
+	ns := in.globalNS.walk(nsSegments(name), false)
+	return ns, ns != nil
+}
+
+// ooDestroy destroys the object: its destructors, command and namespace.
+func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
+	if o.dead {
+		return nil
+	}
+	o.dead = true
+	var first error
+	if o.class != nil {
+		var chain []*ooMethod
+		for _, c := range o.classChainOf() {
+			if c.dtor != nil {
+				chain = append(chain, c.dtor)
+			}
+		}
+		for _, m := range o.mixins {
+			for _, c := range expandClass(m) {
+				if c.dtor != nil {
+					chain = append([]*ooMethod{c.dtor}, chain...)
+				}
+			}
+		}
+		if len(chain) > 0 {
+			cc := &ooCall{obj: o, chain: chain, name: "<destructor>"}
+			o.dead = false
+			_, err := in.ooRun(cc, nil)
+			o.dead = true
+			if err != nil {
+				first = err
+			}
+		}
+	}
+	if o.cls != nil {
+		for _, sub := range append([]*ooClass(nil), o.cls.subs...) {
+			_ = in.ooDestroy(sub.obj, false)
+		}
+		for _, inst := range append([]*ooObject(nil), o.cls.instances...) {
+			if inst != o {
+				_ = in.ooDestroy(inst, false)
+			}
+		}
+		for _, s := range o.cls.supers {
+			s.subs = removeClass(s.subs, o.cls)
+		}
+	}
+	if o.class != nil {
+		o.class.instances = removeObj(o.class.instances, o)
+	}
+	if cur, ok := in.cmds[o.key]; ok && cur == o.cmd {
+		delete(in.cmds, o.key)
+		in.fireCommandTraces(cur, o.key, "", "delete")
+	}
+	delete(in.cmds, o.ns.prefix()+"my")
+	if !o.ns.dead && o.ns.parent != nil {
+		in.deleteNS(o.ns)
+	}
+	return first
+}
+
+func removeClass(l []*ooClass, c *ooClass) []*ooClass {
+	for i, x := range l {
+		if x == c {
+			return append(l[:i:i], l[i+1:]...)
+		}
+	}
+	return l
+}
+
+func removeObj(l []*ooObject, o *ooObject) []*ooObject {
+	for i, x := range l {
+		if x == o {
+			return append(l[:i:i], l[i+1:]...)
+		}
+	}
+	return l
+}
+
+func listNames(names []string) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0]
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+}
+
+// ooInvoke calls a method of o named by the second word of c.
+func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
+	if o.dead {
+		return "", errorf("invalid command name %q", c.Args[0])
+	}
+	if len(c.Args) < 2 {
+		return "", wrongArgs(c.Args[0] + " method ?arg ...?")
+	}
+	name, args := c.Args[1], c.Args[2:]
+	chain := o.methodChain(name)
+	if len(chain) > 0 && public && !chain[0].public {
+		chain = nil
+	}
+	if len(chain) == 0 {
+		if um := o.methodChain("unknown"); len(um) > 0 && name != "unknown" {
+			cc := &ooCall{obj: o, chain: um, name: "unknown", typed: c.Args[0]}
+			return in.ooRun(cc, append([]string{name}, args...))
+		}
+		names := o.methodNames(false, !public)
+		if public {
+			names = o.methodNames(false, false)
+		}
+		msg := "unknown method " + strconv.Quote(name)
+		if len(names) > 0 {
+			msg += ": must be " + listNames(names)
+		} else {
+			msg += ": no methods are available"
+		}
+		return "", ooErr("TCL LOOKUP METHOD "+name, "%s", msg)
+	}
+	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0]}
+	if fl := o.allFilters(); len(fl) > 0 && name != "destroy" {
+		var pre []*ooMethod
+		for _, f := range fl {
+			if fm := o.methodChain(f); len(fm) > 0 {
+				pre = append(pre, fm[0])
+			}
+		}
+		if len(pre) > 0 {
+			cc.chain = append(pre, chain...)
+			cc.nfilters = len(pre)
+		}
+	}
+	return in.ooRun(cc, args)
+}
+
+func (in *Interp) curOOCall() *ooCall {
+	for f := in.cur; f != nil; f = f.caller {
+		if f.oo != nil {
+			return f.oo
+		}
+	}
+	return nil
+}
+
+// ooRun runs the implementation at cc.idx.
+func (in *Interp) ooRun(cc *ooCall, args []string) (string, error) {
+	m := cc.chain[cc.idx]
+	switch {
+	case m.builtin != nil:
+		return m.builtin(in, cc, args)
+	case m.forward != nil:
+		words := append(append([]string(nil), m.forward...), args...)
+		saved := in.cur
+		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true}
+		in.cur = f
+		defer func() { in.cur = saved }()
+		if _, key, ok := in.findCmd(words[0]); ok {
+			words[0] = "::" + key
+		}
+		return in.Eval(JoinList(words))
+	}
+	typed := cc.typed
+	if typed == "" {
+		typed = cc.obj.name
+	}
+	words := append([]string{typed, cc.name}, args...)
+	if cc.name == "<constructor>" || cc.name == "<destructor>" {
+		label := cc.label
+		if label == "" {
+			label = cc.obj.name
+		}
+		words = append([]string{label}, args...)
+	}
+	call := &Call{Args: words}
+	in.nextOO = cc
+	return in.callProc(m.proc, call)
+}
+
+// ooLinkVars gives a method frame the variables its class and object declare.
+func (in *Interp) ooLinkVars(f *frame, cc *ooCall) {
+	m := cc.chain[cc.idx]
+	link := func(name string) {
+		if _, taken := f.vars[name]; taken {
+			return
+		}
+		v := cc.obj.ns.vars[name]
+		if v == nil {
+			v = &variable{}
+			cc.obj.ns.vars[name] = v
+		}
+		f.vars[name] = v
+		v.nlinks++
+		f.markLink(name)
+	}
+	for _, n := range cc.obj.vars {
+		link(n)
+	}
+	for _, mc := range cc.obj.mixins {
+		for _, c := range expandClass(mc) {
+			for _, n := range c.vars {
+				link(n)
+			}
+		}
+	}
+	for _, c := range cc.obj.classChainOf() {
+		for _, n := range c.vars {
+			link(n)
+		}
+	}
+	if m.owner != nil {
+		for _, n := range m.owner.privVars {
+			link(n)
+		}
+	}
+}
+
+func (in *Interp) ooFindObject(name string) (*ooObject, error) {
+	cmd, _, ok := in.findCmd(name)
+	if !ok || cmd.ooObj == nil {
+		return nil, ooErr("TCL LOOKUP OBJECT "+name, "%s does not refer to an object", name)
+	}
+	return cmd.ooObj, nil
+}
+
+func (in *Interp) ooFindClass(name string) (*ooClass, error) {
+	o, err := in.ooFindObject(name)
+	if err != nil {
+		return nil, err
+	}
+	if o.cls == nil {
+		return nil, ooErr("TCL LOOKUP CLASS "+name, "%s does not refer to a class", name)
+	}
+	return o.cls, nil
+}
+
+// ooMakeClass turns the object into a class with the given superclasses.
+func (in *Interp) ooMakeClass(o *ooObject, supers []*ooClass) *ooClass {
+	cl := &ooClass{obj: o, methods: map[string]*ooMethod{}, supers: supers}
+	o.cls = cl
+	for _, s := range supers {
+		s.subs = append(s.subs, cl)
+	}
+	return cl
+}
+
+func (in *Interp) registerOO() {
+	st := &ooState{byKey: map[string]*ooObject{}}
+	in.oo = st
+	st.helpers = in.globalNS.walk([]string{"oo", "Helpers"}, true)
+	st.defNS = in.globalNS.walk([]string{"oo", "define"}, true)
+	st.objNS = in.globalNS.walk([]string{"oo", "objdefine"}, true)
+	mk := func(name string) *ooObject {
+		key := "oo::" + name
+		o := &ooObject{name: "::" + key, key: key, methods: map[string]*ooMethod{}}
+		st.next++
+		o.ns = in.newOONamespace("::oo::Obj" + strconv.Itoa(st.next))
+		cmd := &command{name: key, ooObj: o, ooKind: "object"}
+		cmd.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, true) }
+		cmd.onDelete = func() { in.ooDestroy(o, false) }
+		o.cmd = cmd
+		in.cmds[key] = cmd
+		return o
+	}
+	objO, clsO := mk("object"), mk("class")
+	st.object = in.ooMakeClass(objO, nil)
+	st.class = in.ooMakeClass(clsO, []*ooClass{st.object})
+	objO.class, clsO.class = st.class, st.class
+	st.object.instances = []*ooObject{objO, clsO}
+	st.class.instances = []*ooObject{objO, clsO}
+	st.next = 20
+	in.registerOOBuiltins()
+	in.registerOODefine()
+	in.registerOOHelpers()
+	in.Register("oo::define", cmdOODefine)
+	in.Register("oo::objdefine", cmdOOObjdefine)
+	in.Register("oo::copy", cmdOOCopy)
+	in.Register("oo::DelegateName", func(in *Interp, c *Call) (string, error) {
+		return c.Args[1] + ":: oo ::delegate", nil
+	})
+}
+
+func (in *Interp) addBuiltin(c *ooClass, name string, public bool, fn func(in *Interp, cc *ooCall, args []string) (string, error)) {
+	c.methods[name] = &ooMethod{name: name, builtin: fn, public: public, owner: c, kind: "method"}
+}
+
+func (in *Interp) registerOOBuiltins() {
+	st := in.oo
+	in.addBuiltin(st.object, "destroy", true, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		if len(args) != 0 {
+			return "", wrongArgs(cc.disp() + " destroy")
+		}
+		return "", in.ooDestroy(cc.obj, true)
+	})
+	in.addBuiltin(st.object, "eval", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		if len(args) == 0 {
+			return "", wrongArgs(cc.disp() + " eval arg ?arg ...?")
+		}
+		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true}
+		saved := in.cur
+		in.cur = f
+		defer func() { in.cur = saved }()
+		return in.Eval(concatArgs(args))
+	})
+	in.addBuiltin(st.object, "variable", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		fr := in.cur
+		for _, n := range args {
+			v := cc.obj.ns.vars[n]
+			if v == nil {
+				v = &variable{}
+				cc.obj.ns.vars[n] = v
+			}
+			fr.vars[n] = v
+			v.nlinks++
+			fr.markLink(n)
+		}
+		return "", nil
+	})
+	in.addBuiltin(st.object, "varname", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		if len(args) != 1 {
+			return "", wrongArgs(cc.disp() + " varname varName")
+		}
+		return cc.obj.ns.name + "::" + args[0], nil
+	})
+	create := func(in *Interp, cc *ooCall, args []string, withNS bool) (string, error) {
+		cls := cc.obj.cls
+		if len(args) < 1 || (withNS && len(args) < 2) {
+			u := cc.disp() + " create objectName ?arg ...?"
+			if withNS {
+				u = cc.disp() + " createWithNamespace objectName namespaceName ?arg ...?"
+			}
+			return "", wrongArgs(u)
+		}
+		name := args[0]
+		nsName, rest := "", args[1:]
+		if withNS {
+			nsName, rest = args[1], args[2:]
+		}
+		return in.ooInstantiate(cls, name, nsName, rest, cc.disp()+" create "+name)
+	}
+	in.addBuiltin(st.class, "create", true, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		return create(in, cc, args, false)
+	})
+	in.addBuiltin(st.class, "createWithNamespace", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		return create(in, cc, args, true)
+	})
+	in.addBuiltin(st.class, "new", true, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		in.oo.next++
+		name := "::oo::Obj" + strconv.Itoa(in.oo.next)
+		in.oo.next--
+		return in.ooInstantiate(cc.obj.cls, name, "", args, cc.disp()+" new")
+	})
+}
+
+// ooInstantiate creates an object of cls and runs its constructors.
+func (in *Interp) ooInstantiate(cls *ooClass, name, nsName string, args []string, label string) (string, error) {
+	isMeta := false
+	for _, c := range expandClass(cls) {
+		if c == in.oo.class {
+			isMeta = true
+		}
+	}
+	if isMeta && cls.obj != nil {
+		return in.ooCreateClass(cls, name, nsName, args)
+	}
+	o, err := in.ooCreateObject(cls, name, nsName)
+	if err != nil {
+		return "", err
+	}
+	if err := in.ooConstruct(o, args, label); err != nil {
+		_ = in.ooDestroy(o, false)
+		return "", err
+	}
+	return o.name, nil
+}
+
+func (in *Interp) ooConstruct(o *ooObject, args []string, label string) error {
+	var chain []*ooMethod
+	for _, m := range o.mixins {
+		for _, c := range expandClass(m) {
+			if c.ctor != nil {
+				chain = append(chain, c.ctor)
+			}
+		}
+	}
+	for _, c := range o.classChainOf() {
+		if c.ctor != nil {
+			chain = append(chain, c.ctor)
+		}
+	}
+	if len(chain) == 0 {
+		return nil
+	}
+	cc := &ooCall{obj: o, chain: chain, name: "<constructor>", label: label}
+	_, err := in.ooRun(cc, args)
+	return err
+}
+
+// ooCreateClass makes a new class (an instance of the metaclass cls).
+func (in *Interp) ooCreateClass(meta *ooClass, name, nsName string, args []string) (string, error) {
+	o, err := in.ooCreateObject(meta, name, nsName)
+	if err != nil {
+		return "", err
+	}
+	in.ooMakeClass(o, []*ooClass{in.oo.object})
+	// A metaclass constructor runs with the definition script as argument;
+	// the default one just evaluates it.
+	var chain []*ooMethod
+	for _, c := range expandClass(meta) {
+		if c.ctor != nil {
+			chain = append(chain, c.ctor)
+		}
+	}
+	if len(chain) > 0 {
+		cc := &ooCall{obj: o, chain: chain, name: "<constructor>", label: meta.obj.name + " create " + name}
+		if _, err := in.ooRun(cc, args); err != nil {
+			_ = in.ooDestroy(o, false)
+			return "", err
+		}
+		return o.name, nil
+	}
+	if len(args) > 1 {
+		_ = in.ooDestroy(o, false)
+		return "", wrongArgs(meta.obj.name + " create " + name + " ?definitionScript?")
+	}
+	if len(args) == 1 {
+		if err := in.ooDefine(&ooDef{obj: o, cls: o.cls}, args[0]); err != nil {
+			_ = in.ooDestroy(o, false)
+			return "", err
+		}
+	}
+	return o.name, nil
+}

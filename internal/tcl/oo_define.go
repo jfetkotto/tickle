@@ -1,0 +1,947 @@
+package tcl
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/jfetkotto/upfparse/internal/tcl/parse"
+)
+
+func ooVisibleByName(name string) bool {
+	return name == "" || !(name[0] >= 'A' && name[0] <= 'Z')
+}
+
+// ooDefine evaluates a definition script with the define commands available.
+func (in *Interp) ooDefine(d *ooDef, script string) error {
+	st := in.oo
+	st.def = append(st.def, d)
+	defer func() { st.def = st.def[:len(st.def)-1] }()
+	ns := st.defNS
+	if d.object {
+		ns = st.objNS
+	}
+	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true}
+	saved := in.cur
+	in.cur = f
+	defer func() { in.cur = saved }()
+	_, err := in.Eval(script)
+	return err
+}
+
+func (in *Interp) ooCurDef() (*ooDef, error) {
+	if n := len(in.oo.def); n > 0 {
+		return in.oo.def[n-1], nil
+	}
+	return nil, ooErr("TCL OO MONKEY_BUSINESS", "this command may only be called from within the context of an ::oo::define or ::oo::objdefine command")
+}
+
+func (in *Interp) ooDefineEntry(obj bool, c *Call) (string, error) {
+	cmd := "oo::define"
+	if obj {
+		cmd = "oo::objdefine"
+	}
+	if len(c.Args) < 3 {
+		return "", wrongArgs(cmd + " " + map[bool]string{false: "class", true: "object"}[obj] + " arg ?arg ...?")
+	}
+	o, err := in.ooFindObject(c.Args[1])
+	if err != nil {
+		return "", err
+	}
+	d := &ooDef{obj: o, object: obj}
+	if !obj {
+		if o.cls == nil {
+			return "", ooErr("TCL LOOKUP CLASS "+c.Args[1], "%s does not refer to a class", c.Args[1])
+		}
+		d.cls = o.cls
+	}
+	if len(c.Args) == 3 {
+		return "", in.ooDefine(d, c.Args[2])
+	}
+	return "", in.ooDefine(d, JoinList(c.Args[2:]))
+}
+
+func cmdOODefine(in *Interp, c *Call) (string, error)    { return in.ooDefineEntry(false, c) }
+func cmdOOObjdefine(in *Interp, c *Call) (string, error) { return in.ooDefineEntry(true, c) }
+
+func (in *Interp) newMethodProc(name, params, body string, c *Call, bodyIdx, skip int) (*procDef, error) {
+	plist, err := SplitList(params)
+	if err != nil {
+		return nil, err
+	}
+	ps, err := parseParams(plist)
+	if err != nil {
+		return nil, err
+	}
+	p := &procDef{name: name, ns: in.cur.ns, body: body, params: ps, file: in.file, method: true, skip: skip}
+	if w := c.Word(bodyIdx); w != nil && w.InnerPos.Line >= 0 {
+		p.bodyPos, p.conts = w.InnerPos, w.Conts
+		if f, ok := in.topSource(); ok && w.Kind == parse.Braced {
+			p.abs, p.file = true, f
+		}
+	}
+	return p, nil
+}
+
+func (in *Interp) registerOODefine() {
+	st := in.oo
+	reg := func(ns *namespace, name string, obj bool, fn func(in *Interp, d *ooDef, c *Call) (string, error)) {
+		key := ns.prefix() + name
+		in.cmds[key] = &command{name: key, fn: func(in *Interp, c *Call) (string, error) {
+			d, err := in.ooCurDef()
+			if err != nil {
+				return "", err
+			}
+			return fn(in, d, c)
+		}}
+	}
+	private := false
+	_ = private
+	for _, isObj := range []bool{false, true} {
+		ns := st.defNS
+		if isObj {
+			ns = st.objNS
+		}
+		obj := isObj
+		reg(ns, "method", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			return in.ooDefMethod(d, c, false)
+		})
+		reg(ns, "private", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			if len(c.Args) < 2 {
+				return "", wrongArgs("private method|variable ...")
+			}
+			switch c.Args[1] {
+			case "method":
+				sub := &Call{Args: c.Args[1:], words: nil}
+				return in.ooDefMethod(d, sub, true)
+			case "variable":
+				return in.ooDefVariable(d, c.Args[2:], true)
+			}
+			return in.Eval(JoinList(c.Args[1:]))
+		})
+		reg(ns, "forward", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			if len(c.Args) < 3 {
+				return "", wrongArgs("forward name cmdName ?arg ...?")
+			}
+			in.ooAddMethod(d, &ooMethod{name: c.Args[1], forward: append([]string(nil), c.Args[2:]...), public: ooVisibleByName(c.Args[1]), kind: "forward"})
+			return "", nil
+		})
+		reg(ns, "export", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			return in.ooExport(d, c.Args[1:], true)
+		})
+		reg(ns, "unexport", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			return in.ooExport(d, c.Args[1:], false)
+		})
+		reg(ns, "renamemethod", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			if len(c.Args) != 3 {
+				return "", wrongArgs("renamemethod fromName toName")
+			}
+			ms := in.ooMethods(d)
+			m := ms[c.Args[1]]
+			if m == nil {
+				return "", ooErr("TCL LOOKUP METHOD "+c.Args[1], "method %q does not exist", c.Args[1])
+			}
+			if ms[c.Args[2]] != nil {
+				return "", ooErr("TCL OO RENAME_TO_EXISTING", "method called %q already exists", c.Args[2])
+			}
+			delete(ms, c.Args[1])
+			nm := *m
+			nm.name = c.Args[2]
+			ms[c.Args[2]] = &nm
+			return "", nil
+		})
+		reg(ns, "deletemethod", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			ms := in.ooMethods(d)
+			for _, n := range c.Args[1:] {
+				if ms[n] == nil {
+					return "", ooErr("TCL LOOKUP METHOD "+n, "method %q does not exist", n)
+				}
+			}
+			for _, n := range c.Args[1:] {
+				delete(ms, n)
+			}
+			return "", nil
+		})
+		reg(ns, "variable", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			return in.ooDefVariable(d, c.Args[1:], false)
+		})
+		reg(ns, "mixin", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			var ms []*ooClass
+			for _, n := range c.Args[1:] {
+				cl, err := in.ooFindClass(n)
+				if err != nil {
+					return "", err
+				}
+				ms = append(ms, cl)
+			}
+			if d.cls != nil {
+				for _, m := range d.cls.mixins {
+					m.mixinOf = removeClass(m.mixinOf, d.cls)
+				}
+				d.cls.mixins = ms
+				for _, m := range ms {
+					m.mixinOf = append(m.mixinOf, d.cls)
+				}
+			} else {
+				d.obj.mixins = ms
+			}
+			return "", nil
+		})
+		reg(ns, "filter", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
+			if d.cls != nil {
+				d.cls.filters = append([]string(nil), c.Args[1:]...)
+			} else {
+				d.obj.filters = append([]string(nil), c.Args[1:]...)
+			}
+			return "", nil
+		})
+	}
+	// Class definition only.
+	reg(st.defNS, "constructor", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) != 3 {
+			return "", wrongArgs("constructor arguments body")
+		}
+		p, err := in.newMethodProc("<constructor>", c.Args[1], c.Args[2], c, 2, 0)
+		if err != nil {
+			return "", err
+		}
+		d.cls.ctor = &ooMethod{name: "<constructor>", proc: p, owner: d.cls, kind: "constructor"}
+		return "", nil
+	})
+	reg(st.defNS, "destructor", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) != 2 {
+			return "", wrongArgs("destructor body")
+		}
+		p, err := in.newMethodProc("<destructor>", "", c.Args[1], c, 1, 0)
+		if err != nil {
+			return "", err
+		}
+		d.cls.dtor = &ooMethod{name: "<destructor>", proc: p, owner: d.cls, kind: "destructor"}
+		return "", nil
+	})
+	reg(st.defNS, "superclass", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		var sup []*ooClass
+		for _, n := range c.Args[1:] {
+			cl, err := in.ooFindClass(n)
+			if err != nil {
+				return "", err
+			}
+			for _, x := range expandClass(cl) {
+				if x == d.cls {
+					return "", ooErr("TCL OO CIRCULARITY", "attempt to form circular dependency graph")
+				}
+			}
+			sup = append(sup, cl)
+		}
+		if len(sup) == 0 && d.cls != in.oo.object {
+			sup = []*ooClass{in.oo.object}
+		}
+		for _, s := range d.cls.supers {
+			s.subs = removeClass(s.subs, d.cls)
+		}
+		d.cls.supers = sup
+		for _, s := range sup {
+			s.subs = append(s.subs, d.cls)
+		}
+		return "", nil
+	})
+	reg(st.defNS, "initialise", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) != 2 {
+			return "", wrongArgs("initialise script")
+		}
+		f := &frame{vars: d.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: d.obj.ns, nsFrame: true}
+		saved := in.cur
+		in.cur = f
+		defer func() { in.cur = saved }()
+		return in.Eval(c.Args[1])
+	})
+	in.cmds[st.defNS.prefix()+"initialize"] = in.cmds[st.defNS.prefix()+"initialise"]
+	reg(st.defNS, "definitionnamespace", false, func(in *Interp, d *ooDef, c *Call) (string, error) { return "", nil })
+	reg(st.defNS, "classmethod", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) < 3 || len(c.Args) > 4 {
+			return "", wrongArgs("classmethod name ?args body?")
+		}
+		return in.ooDefMethod(&ooDef{obj: d.obj, object: true}, c, false)
+	})
+	reg(st.defNS, "self", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) < 2 {
+			return "", wrongArgs("self subcommand ?arg ...?")
+		}
+		sub := &ooDef{obj: d.obj, object: true}
+		in.oo.def = append(in.oo.def, sub)
+		defer func() { in.oo.def = in.oo.def[:len(in.oo.def)-1] }()
+		cmd := st.objNS.prefix() + c.Args[1]
+		if cc, ok := in.cmds[cmd]; ok {
+			return cc.fn(in, &Call{Args: c.Args[1:]})
+		}
+		return "", errorf("invalid command name %q", c.Args[1])
+	})
+	reg(st.objNS, "self", true, func(in *Interp, d *ooDef, c *Call) (string, error) { return "", nil })
+	reg(st.objNS, "class", true, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) != 2 {
+			return "", wrongArgs("class className")
+		}
+		cl, err := in.ooFindClass(c.Args[1])
+		if err != nil {
+			return "", err
+		}
+		if d.obj.cls != nil {
+			return "", ooErr("TCL OO TRANSFORM_CLASS", "may not change the class of a class")
+		}
+		d.obj.class.instances = removeObj(d.obj.class.instances, d.obj)
+		d.obj.class = cl
+		cl.instances = append(cl.instances, d.obj)
+		return "", nil
+	})
+}
+
+func (in *Interp) ooMethods(d *ooDef) map[string]*ooMethod {
+	if d.cls != nil {
+		return d.cls.methods
+	}
+	return d.obj.methods
+}
+
+func (in *Interp) ooAddMethod(d *ooDef, m *ooMethod) {
+	m.owner = d.cls
+	if d.cls == nil {
+		m.ownerO = d.obj
+	}
+	in.ooMethods(d)[m.name] = m
+}
+
+func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
+	// c.Args is: method name args body (an optional -export flag is not used).
+	a := c.Args[1:]
+	if len(a) != 3 {
+		return "", wrongArgs("method name args body")
+	}
+	p, err := in.newMethodProc(a[0], a[1], a[2], c, 3, 1)
+	if err != nil {
+		return "", err
+	}
+	in.ooAddMethod(d, &ooMethod{name: a[0], proc: p, public: ooVisibleByName(a[0]) && !private, private: private, kind: "method"})
+	return "", nil
+}
+
+func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string, error) {
+	for _, n := range names {
+		if strings.Contains(n, "::") {
+			return "", errorf("variable name %q illegal: must not contain namespace separator", n)
+		}
+	}
+	switch {
+	case d.cls != nil && private:
+		d.cls.privVars = append(d.cls.privVars, names...)
+	case d.cls != nil:
+		d.cls.vars = names
+	default:
+		d.obj.vars = names
+	}
+	return "", nil
+}
+
+func (in *Interp) ooExport(d *ooDef, names []string, on bool) (string, error) {
+	ms := in.ooMethods(d)
+	for _, n := range names {
+		m := ms[n]
+		if m == nil {
+			// Inherit a copy so the visibility applies to this level.
+			var base *ooMethod
+			if d.cls != nil {
+				for _, c := range expandClass(d.cls) {
+					if mm := c.methods[n]; mm != nil {
+						base = mm
+						break
+					}
+				}
+			} else if ch := d.obj.methodChain(n); len(ch) > 0 {
+				base = ch[0]
+			}
+			if base == nil {
+				return "", ooErr("TCL LOOKUP METHOD "+n, "method %q does not exist", n)
+			}
+			cp := *base
+			m = &cp
+			ms[n] = m
+		}
+		m.public = on
+	}
+	return "", nil
+}
+
+func cmdOOCopy(in *Interp, c *Call) (string, error) {
+	if len(c.Args) < 2 || len(c.Args) > 4 {
+		return "", wrongArgs("oo::copy sourceName ?targetName? ?targetNamespace?")
+	}
+	src, err := in.ooFindObject(c.Args[1])
+	if err != nil {
+		return "", err
+	}
+	name := ""
+	if len(c.Args) > 2 {
+		name = c.Args[2]
+	} else {
+		in.oo.next++
+		name = "::oo::Obj" + strconv.Itoa(in.oo.next)
+		in.oo.next--
+	}
+	nsName := ""
+	if len(c.Args) > 3 {
+		nsName = c.Args[3]
+	}
+	var o *ooObject
+	if src.cls != nil {
+		_, err := in.ooCreateClass(src.class, name, nsName, nil)
+		if err != nil {
+			return "", err
+		}
+		o, _ = in.ooFindObject(name)
+		cl := o.cls
+		sc := src.cls
+		for _, s := range cl.supers {
+			s.subs = removeClass(s.subs, cl)
+		}
+		cl.supers = append([]*ooClass(nil), sc.supers...)
+		for _, s := range cl.supers {
+			s.subs = append(s.subs, cl)
+		}
+		for n, m := range sc.methods {
+			cp := *m
+			cp.owner = cl
+			cl.methods[n] = &cp
+		}
+		if sc.ctor != nil {
+			cp := *sc.ctor
+			cp.owner = cl
+			cl.ctor = &cp
+		}
+		if sc.dtor != nil {
+			cp := *sc.dtor
+			cp.owner = cl
+			cl.dtor = &cp
+		}
+		cl.vars = append([]string(nil), sc.vars...)
+		cl.mixins = append([]*ooClass(nil), sc.mixins...)
+		cl.filters = append([]string(nil), sc.filters...)
+	} else {
+		o, err = in.ooCreateObject(src.class, name, nsName)
+		if err != nil {
+			return "", err
+		}
+	}
+	for n, m := range src.methods {
+		cp := *m
+		cp.ownerO = o
+		o.methods[n] = &cp
+	}
+	o.vars = append([]string(nil), src.vars...)
+	o.mixins = append([]*ooClass(nil), src.mixins...)
+	o.filters = append([]string(nil), src.filters...)
+	for n, v := range src.ns.vars {
+		nv := &variable{val: v.val, defined: v.defined, isArray: v.isArray}
+		if v.isArray {
+			nv.arr = map[string]string{}
+			for k, x := range v.arr {
+				nv.arr[k] = x
+			}
+		}
+		o.ns.vars[n] = nv
+	}
+	return o.name, nil
+}
+
+// Helpers available inside methods: self, next, nextto, classvariable,
+// mymethod, callback and link.
+func (in *Interp) registerOOHelpers() {
+	h := in.oo.helpers
+	reg := func(name string, fn CmdFunc) {
+		key := h.prefix() + name
+		in.cmds[key] = &command{name: key, fn: fn}
+	}
+	need := func(in *Interp, what string) (*ooCall, error) {
+		cc := in.curOOCall()
+		if cc == nil {
+			return nil, ooErr("TCL OO CONTEXT_REQUIRED", "%s may only be called from inside a method call", what)
+		}
+		return cc, nil
+	}
+	reg("self", func(in *Interp, c *Call) (string, error) {
+		cc, err := need(in, "self")
+		if err != nil {
+			return "", err
+		}
+		if len(c.Args) == 1 {
+			return cc.obj.name, nil
+		}
+		subs := []string{"call", "caller", "class", "filter", "method", "namespace", "next", "object", "target"}
+		sub, err := ensembleSub(c.Args[1], subs)
+		if err != nil {
+			return "", err
+		}
+		m := cc.chain[cc.idx]
+		switch sub {
+		case "object":
+			return cc.obj.name, nil
+		case "namespace":
+			return cc.obj.ns.name, nil
+		case "class":
+			if m.owner != nil {
+				return m.owner.obj.name, nil
+			}
+			return "", ooErr("TCL OO MISSING_CLASS", "method not defined by a class")
+		case "method":
+			return cc.name, nil
+		case "filter":
+			if cc.idx >= cc.nfilters {
+				return "", ooErr("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context")
+			}
+			decl := "object"
+			if m.owner != nil {
+				decl = m.owner.obj.name
+			}
+			return JoinList([]string{decl, "object", m.name}), nil
+		case "target":
+			if cc.idx < cc.nfilters {
+				return "", ooErr("TCL OO UNMATCHED_CONTEXT", "not inside a filtering context")
+			}
+			return "", nil
+		case "caller":
+			if cc.caller == nil {
+				return "", ooErr("TCL OO NO_CONTEXT", "no caller context")
+			}
+			cm := cc.caller.chain[cc.caller.idx]
+			decl := cc.caller.obj.name
+			if cm.owner != nil {
+				decl = cm.owner.obj.name
+			}
+			return JoinList([]string{decl, cc.caller.obj.name, cc.caller.name}), nil
+		case "next":
+			if cc.idx+1 >= len(cc.chain) {
+				return "", nil
+			}
+			n := cc.chain[cc.idx+1]
+			decl := ""
+			if n.owner != nil {
+				decl = n.owner.obj.name
+			}
+			return JoinList([]string{decl, n.name}), nil
+		case "call":
+			var l []string
+			for _, x := range cc.chain {
+				decl := "object"
+				if x.owner != nil {
+					decl = x.owner.obj.name
+				}
+				l = append(l, JoinList([]string{decl, x.name, x.kind}))
+			}
+			return JoinList([]string{JoinList(l), strconv.Itoa(cc.idx)}), nil
+		}
+		return "", nil
+	})
+	next := func(in *Interp, c *Call) (string, error) {
+		cc, err := need(in, c.Args[0])
+		if err != nil {
+			return "", err
+		}
+		if cc.idx+1 >= len(cc.chain) {
+			what := "method"
+			switch cc.name {
+			case "<constructor>":
+				what = "constructor"
+			case "<destructor>":
+				what = "destructor"
+			}
+			return "", ooErr("TCL OO NOTHING_NEXT", "no next %s implementation", what)
+		}
+		nc := *cc
+		nc.idx++
+		return in.ooRun(&nc, c.Args[1:])
+	}
+	reg("next", next)
+	reg("nextto", func(in *Interp, c *Call) (string, error) {
+		cc, err := need(in, "nextto")
+		if err != nil {
+			return "", err
+		}
+		if len(c.Args) < 2 {
+			return "", wrongArgs("nextto class ?arg ...?")
+		}
+		cl, err := in.ooFindClass(c.Args[1])
+		if err != nil {
+			return "", err
+		}
+		for i := cc.idx + 1; i < len(cc.chain); i++ {
+			if cc.chain[i].owner == cl {
+				nc := *cc
+				nc.idx = i
+				return in.ooRun(&nc, c.Args[2:])
+			}
+		}
+		return "", ooErr("TCL OO CLASS_NOT_IN_CALL", "%s does not refer to a class in the call chain", c.Args[1])
+	})
+	reg("classvariable", func(in *Interp, c *Call) (string, error) {
+		cc, err := need(in, "classvariable")
+		if err != nil {
+			return "", err
+		}
+		m := cc.chain[cc.idx]
+		if m.owner == nil {
+			return "", ooErr("TCL OO MISSING_CLASS", "method not defined by a class")
+		}
+		for _, n := range c.Args[1:] {
+			v := m.owner.obj.ns.vars[n]
+			if v == nil {
+				v = &variable{}
+				m.owner.obj.ns.vars[n] = v
+			}
+			in.cur.vars[n] = v
+			v.nlinks++
+			in.cur.markLink(n)
+		}
+		return "", nil
+	})
+	mymethod := func(in *Interp, c *Call) (string, error) {
+		cc, err := need(in, c.Args[0])
+		if err != nil {
+			return "", err
+		}
+		if len(c.Args) < 2 {
+			return "", wrongArgs(c.Args[0] + " methodName ?arg ...?")
+		}
+		return JoinList(append([]string{cc.obj.ns.name + "::my"}, c.Args[1:]...)), nil
+	}
+	reg("mymethod", mymethod)
+	reg("callback", mymethod)
+	reg("link", func(in *Interp, c *Call) (string, error) {
+		cc, err := need(in, "link")
+		if err != nil {
+			return "", err
+		}
+		for _, a := range c.Args[1:] {
+			parts, _ := SplitList(a)
+			name, v := a, a
+			if len(parts) == 2 {
+				name, v = parts[0], parts[1]
+			}
+			vn := v
+			cc.obj.methods[name] = &ooMethod{name: name, public: true, ownerO: cc.obj, builtin: func(in *Interp, cc2 *ooCall, args []string) (string, error) {
+				full := cc2.obj.ns.name + "::" + vn
+				if len(args) == 0 {
+					return in.GetVar(full)
+				}
+				return args[0], in.SetVar(full, args[0])
+			}}
+		}
+		return "", nil
+	})
+}
+
+var ooInfoObjectSubs = []string{"call", "class", "definition", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "variables", "vars"}
+var ooInfoClassSubs = []string{"call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "mixinof", "subclasses", "superclasses", "variables"}
+
+func (in *Interp) ooInfo(kind string, a []string) (string, error) {
+	subs := ooInfoObjectSubs
+	if kind == "class" {
+		subs = ooInfoClassSubs
+	}
+	if len(a) == 0 {
+		return "", wrongArgs("info " + kind + " subcommand ?arg ...?")
+	}
+	sub, err := ensembleSub(a[0], subs)
+	if err != nil {
+		return "", err
+	}
+	a = a[1:]
+	if kind == "object" {
+		return in.ooInfoObject(sub, a)
+	}
+	return in.ooInfoClass(sub, a)
+}
+
+func methodDef(m *ooMethod) string {
+	if m.proc == nil {
+		return ""
+	}
+	var ps []string
+	for _, p := range m.proc.params {
+		if p.hasDef {
+			ps = append(ps, JoinList([]string{p.name, p.def}))
+		} else {
+			ps = append(ps, p.name)
+		}
+	}
+	return JoinList([]string{JoinList(ps), m.proc.body})
+}
+
+func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
+	if sub == "isa" {
+		if len(a) < 2 {
+			return "", wrongArgs("info object isa category object ?arg ...?")
+		}
+		kinds := []string{"class", "metaclass", "mixin", "object", "typeof"}
+		k, err := ensembleSub(a[0], kinds)
+		if err != nil {
+			return "", err
+		}
+		cmd, _, ok := in.findCmd(a[1])
+		if !ok || cmd.ooObj == nil {
+			return "0", nil
+		}
+		o := cmd.ooObj
+		switch k {
+		case "object":
+			return "1", nil
+		case "class":
+			return boolStr(o.cls != nil), nil
+		case "metaclass":
+			if o.cls == nil {
+				return "0", nil
+			}
+			for _, c := range expandClass(o.cls) {
+				if c == in.oo.class {
+					return "1", nil
+				}
+			}
+			return "0", nil
+		case "mixin":
+			if len(a) != 3 {
+				return "", wrongArgs("info object isa mixin object class")
+			}
+			cl, err := in.ooFindClass(a[2])
+			if err != nil {
+				return "", err
+			}
+			for _, m := range o.mixins {
+				for _, c := range expandClass(m) {
+					if c == cl {
+						return "1", nil
+					}
+				}
+			}
+			return "0", nil
+		case "typeof":
+			if len(a) != 3 {
+				return "", wrongArgs("info object isa typeof object class")
+			}
+			cl, err := in.ooFindClass(a[2])
+			if err != nil {
+				return "", err
+			}
+			for _, c := range o.classChainOf() {
+				if c == cl {
+					return "1", nil
+				}
+			}
+			return "0", nil
+		}
+	}
+	if len(a) < 1 {
+		return "", wrongArgs("info object " + sub + " objName")
+	}
+	o, err := in.ooFindObject(a[0])
+	if err != nil {
+		return "", err
+	}
+	switch sub {
+	case "class":
+		if len(a) == 2 {
+			cl, err := in.ooFindClass(a[1])
+			if err != nil {
+				return "", err
+			}
+			for _, c := range o.classChainOf() {
+				if c == cl {
+					return "1", nil
+				}
+			}
+			return "0", nil
+		}
+		return o.class.obj.name, nil
+	case "namespace":
+		return o.ns.name, nil
+	case "mixins":
+		var out []string
+		for _, m := range o.mixins {
+			out = append(out, m.obj.name)
+		}
+		return JoinList(out), nil
+	case "methods":
+		all, priv := false, false
+		for _, f := range a[1:] {
+			switch f {
+			case "-all":
+				all = true
+			case "-private":
+				priv = true
+			default:
+				return "", errorf("bad option %q: must be -all or -private", f)
+			}
+		}
+		if all {
+			return JoinList(o.methodNames(false, priv)), nil
+		}
+		var out []string
+		for n, m := range o.methods {
+			if (m.public && !m.private) || (priv && m.private) {
+				out = append(out, n)
+			}
+		}
+		sort.Strings(out)
+		return JoinList(out), nil
+	case "variables":
+		return JoinList(o.vars), nil
+	case "vars":
+		var out []string
+		for n, v := range o.ns.vars {
+			if v.defined || v.isArray {
+				if len(a) < 2 || globMatch(a[1], n, false) {
+					out = append(out, n)
+				}
+			}
+		}
+		sort.Strings(out)
+		return JoinList(out), nil
+	case "methodtype", "definition", "forward":
+		if len(a) != 2 {
+			return "", wrongArgs("info object " + sub + " objName methodName")
+		}
+		ch := o.methodChain(a[1])
+		if len(ch) == 0 {
+			return "", ooErr("TCL LOOKUP METHOD "+a[1], "unknown method %q", a[1])
+		}
+		return in.methodInfo(sub, ch[0], a[1])
+	case "call":
+		if len(a) != 2 {
+			return "", wrongArgs("info object call objName methodName")
+		}
+		ch := o.methodChain(a[1])
+		var l []string
+		for _, x := range ch {
+			decl := "object"
+			if x.owner != nil {
+				decl = x.owner.obj.name
+			}
+			l = append(l, JoinList([]string{decl, x.name, x.kind}))
+		}
+		return JoinList(l), nil
+	}
+	return "", nil
+}
+
+func (in *Interp) methodInfo(sub string, m *ooMethod, name string) (string, error) {
+	switch sub {
+	case "methodtype":
+		if m.forward != nil {
+			return "forward", nil
+		}
+		return "method", nil
+	case "forward":
+		if m.forward == nil {
+			return "", ooErr("TCL LOOKUP METHOD "+name, "method %q is not a forwarder", name)
+		}
+		return JoinList(m.forward), nil
+	}
+	if m.proc == nil {
+		return "", ooErr("TCL LOOKUP METHOD "+name, "definition not available for this kind of method")
+	}
+	return methodDef(m), nil
+}
+
+func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
+	if len(a) < 1 {
+		return "", wrongArgs("info class " + sub + " className")
+	}
+	cl, err := in.ooFindClass(a[0])
+	if err != nil {
+		return "", err
+	}
+	names := func(l []*ooClass) string {
+		var out []string
+		for _, c := range l {
+			out = append(out, c.obj.name)
+		}
+		return JoinList(out)
+	}
+	switch sub {
+	case "superclasses":
+		return names(cl.supers), nil
+	case "subclasses":
+		var out []string
+		for _, s := range cl.subs {
+			if len(a) < 2 || globMatch(a[1], s.obj.name, false) {
+				out = append(out, s.obj.name)
+			}
+		}
+		return JoinList(out), nil
+	case "mixins":
+		return names(cl.mixins), nil
+	case "mixinof":
+		return names(cl.mixinOf), nil
+	case "filters":
+		return JoinList(cl.filters), nil
+	case "instances":
+		var out []string
+		for _, o := range cl.instances {
+			if len(a) < 2 || globMatch(a[1], o.name, false) {
+				out = append(out, o.name)
+			}
+		}
+		return JoinList(out), nil
+	case "variables":
+		return JoinList(cl.vars), nil
+	case "constructor":
+		if cl.ctor == nil {
+			return "", nil
+		}
+		return methodDef(cl.ctor), nil
+	case "destructor":
+		if cl.dtor == nil {
+			return "", nil
+		}
+		return methodDef(cl.dtor), nil
+	case "methods":
+		all, priv := false, false
+		for _, f := range a[1:] {
+			switch f {
+			case "-all":
+				all = true
+			case "-private":
+				priv = true
+			default:
+				return "", errorf("bad option %q: must be -all or -private", f)
+			}
+		}
+		var out []string
+		seen := map[string]bool{}
+		chain := []*ooClass{cl}
+		if all {
+			chain = expandClass(cl)
+		}
+		for _, c := range chain {
+			for n, m := range c.methods {
+				if seen[n] {
+					continue
+				}
+				if (m.public && !m.private) || (priv && m.private) {
+					seen[n] = true
+					out = append(out, n)
+				}
+			}
+		}
+		sort.Strings(out)
+		return JoinList(out), nil
+	case "methodtype", "definition", "forward":
+		if len(a) != 2 {
+			return "", wrongArgs("info class " + sub + " className methodName")
+		}
+		m := cl.methods[a[1]]
+		if m == nil {
+			return "", ooErr("TCL LOOKUP METHOD "+a[1], "unknown method %q", a[1])
+		}
+		return in.methodInfo(sub, m, a[1])
+	case "call":
+		return "", nil
+	}
+	return "", nil
+}
