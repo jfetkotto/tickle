@@ -20,7 +20,9 @@ func registerExtra(in *Interp) {
 			args := append([]string{"string", sub}, c.Args[1:]...)
 			cc := *c
 			cc.Args = args
+			in.stringDirect = true
 			r, err := cmdString(in, &cc)
+			in.stringDirect = false
 			if e, ok := err.(*Exception); ok && strings.HasPrefix(e.Value, "wrong # args: should be \"string "+sub) {
 				e.Value = strings.Replace(e.Value, "\"string "+sub, "\"tcl::string::"+sub, 1)
 			}

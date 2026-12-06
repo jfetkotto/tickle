@@ -232,18 +232,19 @@ type Interp struct {
 
 	procScripts map[*procDef]*scriptT
 
-	lastResult  string
-	litPos      map[string]litLoc
-	child       *childState
-	curCoro     *coro
-	pkg         *pkgState
-	ev          *eventState
-	sysEncoding string
-	oo          *ooState
-	forceCmd    *command
-	tailOut     *tailcallInfo
-	nextOO      *ooCall
-	rng         *rngState
+	lastResult   string
+	litPos       map[string]litLoc
+	child        *childState
+	curCoro      *coro
+	pkg          *pkgState
+	ev           *eventState
+	sysEncoding  string
+	oo           *ooState
+	forceCmd     *command
+	tailOut      *tailcallInfo
+	nextOO       *ooCall
+	stringDirect bool // cmdString runs for the tcl::string command itself
+	rng          *rngState
 }
 
 // New returns an interpreter with the core commands registered.

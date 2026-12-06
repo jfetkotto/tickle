@@ -38,6 +38,11 @@ func cmdString(in *Interp, c *Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if c2, ok := in.cmds["tcl::string::"+sub]; ok && len(c2.etraces) > 0 && !in.stringDirect {
+		// An execution trace on the subcommand's own command sees the call.
+		in.forceCmd = c2
+		return in.invoke(&Call{Args: append([]string{"::tcl::string::" + sub}, a...), expanded: true})
+	}
 	need := func(min, max int, usage string) error {
 		if len(a) < min || (max >= 0 && len(a) > max) {
 			return wrongArgs("string " + sub + " " + usage)
