@@ -192,3 +192,32 @@ func TestTraceConstAgainstTclsh(t *testing.T) {
 	}
 	compareBatch(t, scripts)
 }
+
+func TestArrayAgainstTclsh(t *testing.T) {
+	if _, err := exec.LookPath("tclsh"); err != nil {
+		t.Skip("tclsh not installed")
+	}
+	pre := `array set a {x 1 y 2 z 3}; `
+	body := []string{
+		`array names a`, `lsort [array names a]`, `lsort [array names a x*]`, `array names a -exact y`, `array names a -regexp {[xy]}`, `array names a -bogus x`, `array names nosuch`,
+		`array get a x`, `lsort [array get a]`, `array get a q*`, `array size a`, `array size nosuch`, `array exists a`, `array exists nosuch`,
+		`set s [array startsearch a]; list $s [array anymore a $s] [array nextelement a $s] [array nextelement a $s] [array nextelement a $s] [array anymore a $s] [array nextelement a $s]`,
+		`set s [array startsearch a]; set t [array startsearch a]; list $s $t`, `set s [array startsearch a]; array donesearch a $s; array anymore a $s`,
+		`array anymore a s-9-a`, `array anymore a bogus`, `array anymore a s-1-b`, `array startsearch nosuch`, `set q 1; array startsearch q`, `array startsearch`,
+		`array set b {}; array exists b`, `array set a {1}`, `set q 1; array set q {a b}`, `set q 1; array set q {}`, `array set a(1) {a b}`,
+		`array unset a x; lsort [array names a]`, `array unset a *; array size a`, `array unset a; array exists a`, `array unset nosuch`, `array unset a x y`,
+		`array default set a 7; list [array default get a] [array default exists a] [set a(nope)] [array size a]`, `array default get a`, `array default exists a`,
+		`array default set a 7; array default unset a; array default exists a`, `array default get nosuch`, `array default exists nosuch`, `array default bogus a`,
+		`array default set a 7; list [array get a nope] [info exists a(nope)] [array names a]`,
+		`set r {}; array for {k v} a {lappend r $k=$v}; lsort $r`, `array for {k} a {}`, `array for {k v} nosuch {}`, `array for {k v} a {break}`, `array for {k v} a {error boom}`,
+		`array for {k v} a {set a(new) 1}`,
+		`array`, `array bogus a`, `array s a`, `array ne a x`, `array exists`, `array size`,
+		`trace add variable a array tr; array names a; set ::log`, `trace add variable a array tr; array size a; array get a; set ::log`,
+		`proc tr {args} {lappend ::log $args}; set ::log {}; trace add variable a array tr; array exists a; array set a {q 1}; set ::log`,
+	}
+	var scripts []string
+	for _, b := range body {
+		scripts = append(scripts, `proc tr {args} {lappend ::log $args}; set ::log {}; `+pre+b)
+	}
+	compareBatch(t, scripts)
+}

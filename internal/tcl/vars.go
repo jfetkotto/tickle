@@ -20,6 +20,11 @@ type variable struct {
 	traces     []*varTrace
 	elemTraces map[string][]*varTrace
 	tracing    bool
+	// searches are the active array searches; hasDef and def are the array's
+	// default value for elements that do not exist.
+	searches []*arraySearch
+	hasDef   bool
+	def      string
 	// home is the frame whose exit unsets the variable, when it is local.
 	home *frame
 }
@@ -91,6 +96,9 @@ func (in *Interp) readVar(full string, fire bool) (val string, exists bool, err 
 			return "", false, nil
 		}
 		s, ok := v.arr[idx]
+		if !ok && v.hasDef {
+			return v.def, true, nil
+		}
 		return s, ok, nil
 	}
 	if v.isArray {
@@ -147,6 +155,10 @@ func (in *Interp) SetVar(full, val string) error {
 		}
 		if c, ok := v.consts[idx]; ok && c {
 			return constErr("set", full)
+		}
+		if _, had := v.arr[idx]; !had {
+			// Adding an element ends the array's searches.
+			v.searches = nil
 		}
 		v.arr[idx] = val
 	} else {

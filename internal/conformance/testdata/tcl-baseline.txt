@@ -35,7 +35,7 @@ proc-old.test 61
 proc.test 16
 regexp.test 217
 scan.test 126
-set-old.test 90
+set-old.test 142
 set.test 63
 split.test 18
 string.test 538
@@ -43,5 +43,5 @@ subst.test 27
 switch.test 79
 uplevel.test 46
 upvar.test 28
-var.test 107
+var.test 132
 while.test 46
