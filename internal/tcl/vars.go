@@ -490,13 +490,14 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 		}
 		switch e.ReturnCode {
 		case CodeOK:
+			in.okExtra = e.Extra
 			return e.Value, nil
 		case CodeError:
-			ne := &Exception{Code: CodeError, Value: e.Value, ErrorCode: e.ErrorCode, Pos: e.Pos}
+			ne := &Exception{Code: CodeError, Value: e.Value, ErrorCode: e.ErrorCode, Pos: e.Pos, Extra: e.Extra}
 			ne.setInfo(e.ErrorInfo)
 			return "", ne
 		default:
-			return "", &Exception{Code: e.ReturnCode, Value: e.Value}
+			return "", &Exception{Code: e.ReturnCode, Value: e.Value, Extra: e.Extra}
 		}
 	case CodeBreak, CodeContinue:
 		word := "break"

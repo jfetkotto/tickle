@@ -79,6 +79,9 @@ func (in *Interp) runTraces(v *variable, name, idx string, elem bool, op, prefix
 		}
 		if err := in.callTrace(t, name, idx, elem, op); err != nil {
 			if e, ok := err.(*Exception); ok && e.Code == CodeError {
+				if !e.stackLogged {
+					addContext(e, "%s trace on %q", op, name)
+				}
 				ne := *e
 				ne.Value = prefix + ": " + e.Value
 				return &ne
