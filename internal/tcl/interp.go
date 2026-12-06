@@ -877,14 +877,25 @@ func (in *Interp) invoke(c *Call) (string, error) {
 		}
 		return in.dispatch(nc, c)
 	}
-	hasStep := false
+	var fresh []*execTrace
 	for _, t := range etr {
-		if t.has("enterstep") || t.has("leavestep") {
-			hasStep = true
+		if !(t.has("enterstep") || t.has("leavestep")) {
+			continue
+		}
+		dup := false
+		for _, l := range steps {
+			for _, x := range l {
+				if x == t {
+					dup = true
+				}
+			}
+		}
+		if !dup {
+			fresh = append(fresh, t)
 		}
 	}
-	if hasStep {
-		in.stepTraces = append(append([][]*execTrace(nil), in.stepTraces...), etr)
+	if len(fresh) > 0 {
+		in.stepTraces = append(append([][]*execTrace(nil), in.stepTraces...), fresh)
 	}
 	r, err := in.dispatch(cmd, c)
 	in.stepTraces = steps

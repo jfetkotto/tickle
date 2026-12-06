@@ -52,7 +52,7 @@ string.test 693
 subst.test 67
 switch.test 144
 tailcall.test 29
-trace.test 257
+trace.test 259
 unknown.test 7
 uplevel.test 56
 upvar.test 62
