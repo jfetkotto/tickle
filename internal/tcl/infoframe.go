@@ -100,7 +100,15 @@ func (in *Interp) infoFrame(a []string) (string, error) {
 		out = append(out, "file", fr.file)
 	}
 	out = append(out, "cmd", fr.cmd)
-	if fr.proc != nil {
+	if cc := ooFrameCall(fr); cc != nil {
+		m := cc.chain[cc.idx]
+		out = append(out, "method", cc.name)
+		if m.owner != nil {
+			out = append(out, "class", m.owner.obj.name)
+		} else {
+			out = append(out, "object", cc.obj.name)
+		}
+	} else if fr.proc != nil {
 		if fr.lambda != "" {
 			out = append(out, "lambda", fr.lambda)
 		} else if _, ok := in.cmds[fr.proc.name]; ok {
@@ -144,4 +152,16 @@ func (in *Interp) EvalTextAs(text, procName string) (string, error) {
 	in.execProc, in.execLambda = cmd.proc, ""
 	defer func() { in.execFrame, in.execProc, in.execLambda = sf, sp, sl }()
 	return in.Eval(text)
+}
+
+// ooFrameCall is the method call a procedure frame runs, if it is a method.
+func ooFrameCall(fr *cmdFrame) *ooCall {
+	if fr.exec == nil || fr.exec.oo == nil || fr.proc == nil {
+		return nil
+	}
+	cc := fr.exec.oo
+	if cc.idx < len(cc.chain) && cc.chain[cc.idx].proc == fr.proc {
+		return cc
+	}
+	return nil
 }
