@@ -8,7 +8,7 @@ apply.test 21
 cmdIL.test 155
 concat.test 9
 dict.test 315
-error.test 216
+error.test 286
 eval.test 12
 expr-old.test 430
 expr.test 2134
@@ -31,7 +31,7 @@ lsearch.test 163
 lset.test 3
 namespace.test 267
 parse.test 73
-proc-old.test 63
+proc-old.test 64
 proc.test 22
 regexp.test 217
 scan.test 126

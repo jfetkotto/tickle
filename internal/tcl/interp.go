@@ -37,6 +37,8 @@ type Exception struct {
 	Level      int
 	ErrorCode  string
 	ErrorInfo  string
+	// Extra holds further option pairs given to return.
+	Extra []string
 	// Line is the line, within the innermost script being run, of the command
 	// the error came from. Loops and procedures use it in their trace lines.
 	Line int

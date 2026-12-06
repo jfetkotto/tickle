@@ -352,75 +352,74 @@ func parseCode(s string) (Code, bool) {
 	case "continue":
 		return CodeContinue, true
 	}
-	n, err := strconv.Atoi(s)
-	if err != nil {
+	n, ok := parseNumber(s)
+	if !ok || !n.isInt() || !n.big().IsInt64() {
 		return 0, false
 	}
-	return Code(n), true
+	return Code(n.big().Int64()), true
 }
 
 func cmdReturn(in *Interp, c *Call) (string, error) {
 	e := &Exception{Code: CodeReturn, ReturnCode: CodeOK, Level: 1}
 	args := c.Args[1:]
-	for len(args) >= 2 && strings.HasPrefix(args[0], "-") {
-		switch args[0] {
+	if len(args)%2 == 1 {
+		e.Value = args[len(args)-1]
+		args = args[:len(args)-1]
+	}
+	set := func(k, v string) error {
+		switch k {
 		case "-code":
-			code, ok := parseCode(args[1])
+			code, ok := parseCode(v)
 			if !ok {
-				return "", errorf("bad completion code %q: must be ok, error, return, break, continue, or an integer", args[1])
+				return errorf("bad completion code %q: must be ok, error, return, break, continue, or an integer", v)
 			}
 			e.ReturnCode = code
 		case "-level":
-			n, err := strconv.Atoi(args[1])
+			n, err := wideArg(v)
 			if err != nil || n < 0 {
-				return "", errorf("bad -level value: expected non-negative integer but got %q", args[1])
+				return errorf("bad -level value: expected non-negative integer but got %q", v)
 			}
-			e.Level = n
+			e.Level = int(n)
 		case "-errorcode":
-			e.ErrorCode = args[1]
+			e.ErrorCode = v
 		case "-errorinfo":
-			e.ErrorInfo = args[1]
-		case "-options":
-			// A dict of options, as caught by catch.
-			kv, err := SplitList(args[1])
-			if err != nil || len(kv)%2 != 0 {
-				return "", errorf("expected dict but got %q", args[1])
-			}
-			for i := 0; i < len(kv); i += 2 {
-				switch kv[i] {
-				case "-code":
-					if code, ok := parseCode(kv[i+1]); ok {
-						e.ReturnCode = code
-					}
-				case "-level":
-					if n, err := strconv.Atoi(kv[i+1]); err == nil {
-						e.Level = n
-					}
-				case "-errorcode":
-					e.ErrorCode = kv[i+1]
-				case "-errorinfo":
-					e.ErrorInfo = kv[i+1]
+			e.ErrorInfo = v
+		default:
+			for i := 0; i+1 < len(e.Extra); i += 2 {
+				if e.Extra[i] == k {
+					e.Extra[i+1] = v
+					return nil
 				}
 			}
-		default:
-			return "", errorf("bad option %q: must be -code, -errorcode, -errorinfo, -level, or -options", args[0])
+			e.Extra = append(e.Extra, k, v)
 		}
-		args = args[2:]
+		return nil
 	}
-	if len(args) > 1 {
-		return "", wrongArgs("return ?-code code? ?-errorinfo info? ?-errorcode code? ?-level level? ?result?")
-	}
-	if len(args) == 1 {
-		e.Value = args[0]
+	for i := 0; i+1 < len(args); i += 2 {
+		if args[i] == "-options" {
+			kv, err := SplitList(args[i+1])
+			if err != nil || len(kv)%2 != 0 {
+				return "", errorf("expected dict but got %q", args[i+1])
+			}
+			for j := 0; j < len(kv); j += 2 {
+				if err := set(kv[j], kv[j+1]); err != nil {
+					return "", err
+				}
+			}
+			continue
+		}
+		if err := set(args[i], args[i+1]); err != nil {
+			return "", err
+		}
 	}
 	if e.Level == 0 {
 		switch e.ReturnCode {
 		case CodeOK:
 			return e.Value, nil
 		case CodeError:
-			return "", &Exception{Code: CodeError, Value: e.Value, ErrorCode: orNone(e.ErrorCode), ErrorInfo: e.ErrorInfo}
+			return "", &Exception{Code: CodeError, Value: e.Value, ErrorCode: orNone(e.ErrorCode), ErrorInfo: e.ErrorInfo, Extra: e.Extra}
 		}
-		return "", &Exception{Code: e.ReturnCode, Value: e.Value}
+		return "", &Exception{Code: e.ReturnCode, Value: e.Value, Extra: e.Extra}
 	}
 	return "", e
 }
@@ -736,15 +735,15 @@ func exceptionInfo(r string, err error) (Code, string, []string) {
 		if info == "" {
 			info = e.Value
 		}
-		return CodeError, e.Value, []string{"-code", "1", "-level", "0", "-errorcode", orNone(e.ErrorCode), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}
+		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", orNone(e.ErrorCode), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
 	case CodeReturn:
 		opts := []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
 		if e.ReturnCode == CodeError {
 			opts = append(opts, "-errorcode", orNone(e.ErrorCode))
 		}
-		return CodeReturn, e.Value, opts
+		return CodeReturn, e.Value, append(opts, e.Extra...)
 	}
-	return e.Code, e.Value, []string{"-code", strconv.Itoa(int(e.Code)), "-level", "0"}
+	return e.Code, e.Value, append([]string{"-code", strconv.Itoa(int(e.Code)), "-level", "0"}, e.Extra...)
 }
 
 // setErrorGlobals sets errorCode and errorInfo, which Tcl keeps for the last error.
