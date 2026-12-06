@@ -56,7 +56,7 @@ func encodeIndex(s string) (listIndex, error) {
 		return listIndex{}, err
 	}
 	out := func() error {
-		e := errorf("index %q out of range", s)
+		e := errorf("index %q cannot select an element from any list", s)
 		e.ErrorCode = "TCL VALUE INDEX OUTOFRANGE"
 		return e
 	}
@@ -102,7 +102,7 @@ func (p indexPath) follow(v string) (string, error) {
 		if i < 0 || i >= len(l) {
 			var e *Exception
 			if i < 0 {
-				e = errorf("element end%d missing from sublist %q", x.off, v)
+				e = errorf("element %d missing from sublist %q", i, v)
 			} else {
 				e = errorf("element %d missing from sublist %q", i, v)
 			}
@@ -129,7 +129,7 @@ func wideArg(s string) (int64, error) {
 
 var lsearchOpts = []string{"-all", "-ascii", "-bisect", "-decreasing", "-dictionary", "-exact", "-glob",
 	"-increasing", "-index", "-inline", "-integer", "-nocase", "-not", "-real", "-regexp", "-sorted",
-	"-start", "-stride", "-subindices"}
+	"-start", "-subindices"}
 
 func cmdLsearch(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 3 {

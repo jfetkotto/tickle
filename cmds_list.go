@@ -21,7 +21,11 @@ func registerLists(in *Interp) {
 // parseIndex reads a list index: an integer, "end", "end-N", "end+N" or
 // "N+M" / "N-M". It returns an index that may lie outside the list.
 func parseIndex(s string, length int) (int, error) {
-	bad := errorf("bad index %q: must be integer?[+-]integer? or end?[+-]integer?", s)
+	hint := ""
+	if invalidOctal(strings.TrimLeft(strings.TrimPrefix(s, "end"), "+-")) {
+		hint = " (looks like invalid octal number)"
+	}
+	bad := errorf("bad index %q: must be integer?[+-]integer? or end?[+-]integer?%s", s, hint)
 	bad.ErrorCode = "TCL VALUE INDEX"
 	const far = 1 << 60
 	clamp := func(v *big.Int) int {

@@ -67,7 +67,7 @@ func registerRegexp(in *Interp) {
 func runeIndex(s string, off int) int { return utf8.RuneCountInString(s[:off]) }
 
 var regexpOpts = []string{"-all", "-about", "-indices", "-inline", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start", "--"}
-var regsubOpts = []string{"-all", "-command", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start", "--"}
+var regsubOpts = []string{"-all", "-nocase", "-expanded", "-line", "-linestop", "-lineanchor", "-start", "--"}
 
 // reOptions reads the leading options of regexp or regsub.
 func reOptions(args []string, names []string, usage string) (opts map[string]bool, f reFlags, start, cmdArg string, rest []string, err error) {
@@ -308,7 +308,7 @@ func expandSub(spec string, rs []rune, m []int) string {
 	return sb.String()
 }
 
-var switchOpts = []string{"-exact", "-glob", "-indexvar", "-integer", "-matchvar", "-nocase", "-regexp", "--"}
+var switchOpts = []string{"-exact", "-glob", "-indexvar", "-matchvar", "-nocase", "-regexp", "--"}
 
 func switchErr(msg string, code ...string) error {
 	e := errorf("%s", msg)
