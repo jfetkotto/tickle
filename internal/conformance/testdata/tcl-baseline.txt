@@ -1,8 +1,7 @@
 # Minimum number of passing tests per Tcl test file (internal/conformance, TestTclSuite).
 # A file's count only goes up. Raise it when a fix lands; never lower it to hide a regression.
-# Known gaps behind the remaining failures: errorInfo stack traces ("while executing"), trace,
-# binary, lseq, coroutine, interp, info frame, lsearch/lsort -stride/-sorted/-bisect, string
-# is/ranges edge cases, namespace ensembles and unknown handlers, upvar/uplevel edge cases.
+# Known failures: oo-2.8 (next through an ensemble alias rewrites the constructor usage) and
+# trace-34.5 (command delete traces while deleting the namespace being evaluated in).
 append.test 49
 apply.test 40
 cmdIL.test 161
