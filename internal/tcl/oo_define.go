@@ -696,6 +696,10 @@ func (in *Interp) registerOOHelpers() {
 		}
 		nc := *cc
 		nc.idx++
+		if cc.name == "<constructor>" && strings.HasPrefix(c.Args[0], "::") {
+			// Reached through an alias or ensemble: errors name that command.
+			nc.viaAlias = []string{c.Args[0]}
+		}
 		return in.ooRun(&nc, c.Args[1:])
 	}
 	reg("next", next)

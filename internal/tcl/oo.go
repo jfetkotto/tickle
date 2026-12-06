@@ -76,6 +76,7 @@ type ooCall struct {
 	typed    string   // the object name as the caller wrote it
 	pub      bool     // called from outside the object
 	unknown  bool     // running the unknown method for name
+	viaAlias []string // for a constructor reached by next through an alias
 	words    []string // the words error messages start with, if not the call's
 }
 
@@ -607,7 +608,9 @@ func (in *Interp) ooRun(cc *ooCall, args []string) (string, error) {
 	if cc.words != nil {
 		words = append(append([]string(nil), cc.words...), args...)
 	}
-	if cc.name == "<constructor>" || cc.name == "<destructor>" {
+	if cc.viaAlias != nil {
+		words = append(append([]string(nil), cc.viaAlias...), args...)
+	} else if cc.name == "<constructor>" || cc.name == "<destructor>" {
 		label := cc.label
 		if label == "" {
 			label = cc.obj.name
