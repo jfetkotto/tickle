@@ -5,10 +5,8 @@ import "fmt"
 // Position is a span in one file, shared by diagnostics and by the Tcl and
 // UPF trees and models. Lines and columns are zero-based and columns count
 // UTF-16 code units, so a position can be handed to a language server
-// unchanged.
-// EndLine and EndCharacter are exclusive. A
-// point (a stage that knows only where something starts) has the end equal
-// to the start.
+// unchanged. EndLine and EndCharacter are exclusive. A point (a stage that
+// knows only where something starts) has the end equal to the start.
 type Position struct {
 	File         string
 	Line         int
