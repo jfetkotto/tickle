@@ -317,7 +317,7 @@ func cmdString(in *Interp, c *Call) (string, error) {
 	case "cat":
 		return strings.Join(a, ""), nil
 	case "is":
-		return stringIs(a)
+		return in.stringIs(a)
 	}
 	return "", errorf("unknown or ambiguous subcommand %q: must be cat, compare, equal, first, index, insert, is, last, length, map, match, range, repeat, replace, reverse, tolower, totitle, toupper, trim, trimleft, trimright, wordend, or wordstart", sub)
 }
@@ -366,73 +366,202 @@ outer:
 	return sb.String()
 }
 
-func stringIs(a []string) (string, error) {
-	if len(a) < 2 {
-		return "", wrongArgs("string is class ?-strict? ?-failindex var? string")
+var isClasses = []string{"alnum", "alpha", "ascii", "control", "boolean", "dict", "digit", "double", "entier", "false",
+	"graph", "integer", "list", "lower", "print", "punct", "space", "true", "upper", "wideinteger", "wordchar", "xdigit"}
+
+func isPunctRune(r rune) bool {
+	return unicode.In(r, unicode.Pc, unicode.Pd, unicode.Ps, unicode.Pe, unicode.Pi, unicode.Pf, unicode.Po)
+}
+
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.Is(unicode.Nd, r) || unicode.Is(unicode.Pc, r)
+}
+
+func isGraphRune(r rune) bool {
+	return isWordRune(r) || isPunctRune(r) ||
+		unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc, unicode.Nl, unicode.No, unicode.Sm, unicode.Sc, unicode.Sk, unicode.So)
+}
+
+func isUniSpace(r rune) bool {
+	if r < 0x80 {
+		return isTclSpace(byte(r))
 	}
-	class := a[0]
-	a = a[1:]
-	strict := false
-	for len(a) > 1 && strings.HasPrefix(a[0], "-") {
-		if a[0] == "-strict" {
+	switch r {
+	case 0x85, 0x180E, 0x200B, 0x202F, 0x2060, 0xFEFF:
+		return true
+	}
+	return unicode.In(r, unicode.Zs, unicode.Zl, unicode.Zp)
+}
+
+// numberStop is how far into s a number reads, as TclParseNumber's stop
+// pointer: the longest prefix that is a number, or 0.
+func numberStop(s string, intOnly bool) int {
+	for k := len(s); k > 0; k-- {
+		if n, ok := parseNumber(s[:k]); ok && (!intOnly || n.isInt()) {
+			return k
+		}
+	}
+	return 0
+}
+
+func (in *Interp) stringIs(a []string) (string, error) {
+	usage := "string is class ?-strict? ?-failindex var? str"
+	if len(a) < 2 || len(a) > 5 {
+		return "", wrongArgs(usage)
+	}
+	class, err := matchWord(a[0], isClasses, "class", true)
+	if err != nil {
+		return "", err
+	}
+	strict, failVar, hasFail := false, "", false
+	opts := a[1 : len(a)-1]
+	for i := 0; i < len(opts); i++ {
+		o, err := matchWord(opts[i], []string{"-strict", "-failindex"}, "option", true)
+		if err != nil {
+			return "", err
+		}
+		if o == "-strict" {
 			strict = true
+			continue
 		}
-		a = a[1:]
-	}
-	if len(a) != 1 {
-		return "", wrongArgs("string is class ?-strict? ?-failindex var? string")
-	}
-	s := a[0]
-	if s == "" {
-		return boolStr(!strict), nil
-	}
-	all := func(f func(rune) bool) string {
-		for _, r := range s {
-			if !f(r) {
-				return "0"
-			}
+		if i+1 >= len(opts) {
+			return "", wrongArgs("string is " + a[0] + " ?-strict? ?-failindex var? str")
 		}
-		return "1"
+		i++
+		failVar, hasFail = opts[i], true
 	}
+	s := a[len(a)-1]
+	result, failat := true, 0
+	var chcomp func(rune) bool
 	switch class {
-	case "integer", "wideinteger", "entier":
-		n, ok := parseNumber(s)
-		return boolStr(ok && n.isInt() && !strings.ContainsAny(s, ".eE") || ok && n.isInt()), nil
-	case "double":
-		_, ok := parseNumber(s)
-		return boolStr(ok), nil
+	case "alnum":
+		chcomp = func(r rune) bool { return unicode.IsLetter(r) || unicode.Is(unicode.Nd, r) }
+	case "alpha":
+		chcomp = unicode.IsLetter
+	case "ascii":
+		chcomp = func(r rune) bool { return r < 128 }
+	case "control":
+		chcomp = func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) }
+	case "digit":
+		chcomp = func(r rune) bool { return unicode.Is(unicode.Nd, r) }
+	case "graph":
+		chcomp = isGraphRune
+	case "lower":
+		chcomp = func(r rune) bool { return unicode.Is(unicode.Ll, r) }
+	case "print":
+		chcomp = func(r rune) bool {
+			return isGraphRune(r) || unicode.In(r, unicode.Zs, unicode.Zl, unicode.Zp)
+		}
+	case "punct":
+		chcomp = isPunctRune
+	case "space":
+		chcomp = isUniSpace
+	case "upper":
+		chcomp = func(r rune) bool { return unicode.Is(unicode.Lu, r) }
+	case "wordchar":
+		chcomp = isWordRune
+	case "xdigit":
+		chcomp = func(r rune) bool { return r < 128 && hexVal(byte(r)) >= 0 }
 	case "boolean", "true", "false":
 		b, ok := parseBool(s)
-		switch class {
-		case "true":
-			return boolStr(ok && b), nil
-		case "false":
-			return boolStr(ok && !b), nil
+		switch {
+		case !ok:
+			result = !strict && s == ""
+		case b:
+			result = class != "false"
+		default:
+			result = class != "true"
 		}
-		return boolStr(ok), nil
-	case "alpha":
-		return all(unicode.IsLetter), nil
-	case "digit":
-		return all(unicode.IsDigit), nil
-	case "alnum":
-		return all(func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }), nil
-	case "space":
-		return all(unicode.IsSpace), nil
-	case "upper":
-		return all(unicode.IsUpper), nil
-	case "lower":
-		return all(unicode.IsLower), nil
-	case "punct":
-		return all(unicode.IsPunct), nil
-	case "xdigit":
-		return all(func(r rune) bool { return hexVal(byte(r)) >= 0 && r < 128 }), nil
-	case "ascii":
-		return all(func(r rune) bool { return r < 128 }), nil
-	case "list":
-		_, err := SplitList(s)
-		return boolStr(err == nil), nil
+	case "dict", "list":
+		l, err := SplitList(s)
+		ok := err == nil
+		if class == "dict" {
+			ok = ok && len(l)%2 == 0
+		}
+		result = ok
+		if !ok && hasFail {
+			failat = listFailIndex(s)
+		}
+	case "double":
+		if s == "" {
+			result = !strict
+			break
+		}
+		if _, ok := parseNumber(s); !ok {
+			result = false
+			failat = numberStop(s, false)
+			if failat > 0 {
+				failat = utf8.RuneCountInString(s[:failat])
+			}
+		}
+	case "integer", "entier":
+		if s == "" {
+			result = !strict
+			break
+		}
+		if n, ok := parseNumber(s); !ok || !n.isInt() {
+			result = false
+			failat = utf8.RuneCountInString(s[:numberStop(s, true)])
+		}
+	case "wideinteger":
+		if s == "" {
+			result = !strict
+			break
+		}
+		if n, ok := parseNumber(s); !ok || !n.isInt() || !n.big().IsInt64() {
+			result = false
+			failat = -1
+			if n, ok := parseNumber(s); !ok || !n.isInt() {
+				failat = utf8.RuneCountInString(s[:numberStop(s, true)])
+			}
+		}
 	}
-	return "", errorf("bad class %q: must be alnum, alpha, ascii, boolean, digit, double, false, integer, list, lower, punct, space, true, upper, wideinteger, or xdigit", class)
+	if chcomp != nil {
+		if s == "" {
+			result = !strict
+		} else {
+			for _, r := range s {
+				if !chcomp(r) {
+					result = false
+					break
+				}
+				failat++
+			}
+		}
+	}
+	if !result && hasFail {
+		if err := in.SetVar(failVar, strconv.Itoa(failat)); err != nil {
+			return "", err
+		}
+	}
+	return boolStr(result), nil
+}
+
+// listFailIndex is the character index where s stops being a list.
+func listFailIndex(s string) int {
+	p := 0
+	for {
+		for p < len(s) && isTclSpace(s[p]) {
+			p++
+		}
+		if p >= len(s) {
+			return -1
+		}
+		end := -1
+		for q := p + 1; q <= len(s); q++ {
+			if q < len(s) && !isTclSpace(s[q]) {
+				continue
+			}
+			if l, err := SplitList(s[p:q]); err == nil && len(l) == 1 {
+				end = q
+				break
+			}
+		}
+		if end < 0 {
+			return utf8.RuneCountInString(s[:p])
+		}
+		p = end
+	}
 }
 
 func hexVal(c byte) int {
