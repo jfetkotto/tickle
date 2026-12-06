@@ -33,7 +33,7 @@ lsearch.test 165
 lseq.test 106
 lset.test 7
 mathfunc.test 73
-mathop.test 346
+mathop.test 385
 namespace-old.test 126
 namespace.test 315
 oo.test 144

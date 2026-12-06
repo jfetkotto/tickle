@@ -560,7 +560,9 @@ func notNumber(s, op, side string) error {
 }
 
 func floatOperand(n num, op, side string) error {
-	return errorf("cannot use floating-point value \"%s\" as %soperand of %q", n.String(), side, op)
+	e := errorf("cannot use floating-point value \"%s\" as %soperand of %q", n.String(), side, op)
+	e.ErrorCode = "ARITH DOMAIN {floating-point value}"
+	return e
 }
 
 func (v val) tryNumber() (num, bool) {
@@ -1020,7 +1022,14 @@ func power(x, y num) (val, error) {
 		if x.float() == 0 && y.float() < 0 {
 			return val{}, zeroPowerErr()
 		}
-		return numVal(floatNum(math.Pow(x.float(), y.float()))), nil
+		xf, yf := x.float(), y.float()
+		if xf > 0 && !math.IsInf(xf, 0) && !math.IsInf(yf, 0) {
+			// Go's Pow is not correctly rounded close to 1.
+			if t := yf * math.Log(xf); math.Abs(t) < 1e-8 {
+				return numVal(floatNum(1 + math.Expm1(t))), nil
+			}
+		}
+		return numVal(floatNum(math.Pow(xf, yf))), nil
 	}
 	base, exp := x.big(), y.big()
 	if exp.Sign() < 0 {
@@ -1556,7 +1565,7 @@ func registerMathOps(in *Interp) {
 			return v.String(), err
 		})
 	}
-	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq"} {
+	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq", "lt", "le", "gt", "ge"} {
 		op := op
 		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
 			a := c.Args[1:]
