@@ -33,6 +33,7 @@ type ooClass struct {
 	ctor      *ooMethod
 	dtor      *ooMethod
 	vars      []string
+	helpers   []*command // the my and myclass commands, wherever renamed
 	privVars  []string
 	mixins    []*ooClass
 	mixinOf   []*ooClass
@@ -55,6 +56,7 @@ type ooObject struct {
 	filters  []string
 	vars     []string
 	privVars []string
+	helpers  []*command // the my and myclass commands, wherever renamed
 	dead     bool
 	dying    bool
 	id       int // creation order
@@ -320,6 +322,7 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 	my := &command{name: o.ns.prefix() + "my", ooObj: o, ooKind: "privateObject"}
 	my.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, false) }
 	in.cmds[o.ns.prefix()+"my"] = my
+	o.helpers = append(o.helpers, my)
 	mc := &command{name: o.ns.prefix() + "myclass", ooObj: o, ooKind: "privateClass"}
 	mc.fn = func(in *Interp, c *Call) (string, error) {
 		if o.class == nil || o.class.obj == nil {
@@ -328,6 +331,7 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 		return in.ooInvoke(o.class.obj, c, false)
 	}
 	in.cmds[o.ns.prefix()+"myclass"] = mc
+	o.helpers = append(o.helpers, mc)
 	if cls != nil {
 		cls.instances = append(cls.instances, o)
 	}
@@ -405,6 +409,13 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 	}
 	delete(in.cmds, o.ns.prefix()+"my")
 	delete(in.cmds, o.ns.prefix()+"myclass")
+	for _, h := range o.helpers {
+		for k, c := range in.cmds {
+			if c == h {
+				delete(in.cmds, k)
+			}
+		}
+	}
 	if !o.ns.dead && o.ns.parent != nil {
 		in.deleteNS(o.ns)
 	}

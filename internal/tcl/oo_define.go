@@ -273,7 +273,12 @@ func (in *Interp) registerOODefine() {
 			}
 			a = a[1:]
 		}
+		saved := in.cur.ns
+		if d.ns != nil {
+			in.cur.ns = d.ns
+		}
 		ns := in.findNS(a[0], false)
+		in.cur.ns = saved
 		if ns == nil {
 			return "", ooErr("TCL LOOKUP NAMESPACE "+a[0], "namespace %q not found", a[0])
 		}
