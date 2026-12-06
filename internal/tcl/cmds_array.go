@@ -202,6 +202,9 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 			return "", e
 		}
 		v := in.lookup(name, true)
+		if v == nil {
+			return "", errorf("can't set %q: parent namespace doesn't exist", name)
+		}
 		if len(l) == 0 {
 			if v.isArray {
 				return "", nil
@@ -281,6 +284,9 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 				return "", errorf("can't array default set %q: variable isn't array", a[1])
 			}
 			v = in.lookup(a[1], true)
+			if v == nil {
+				return "", errorf("can't set %q: parent namespace doesn't exist", a[1])
+			}
 			if v.defined {
 				e := errorf("can't array default set %q: variable isn't array", a[1])
 				e.ErrorCode = "TCL WRITE ARRAY"

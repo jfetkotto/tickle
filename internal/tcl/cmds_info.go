@@ -395,7 +395,7 @@ func (in *Interp) infoVars(a []string, keep func(*variable) bool) string {
 	}
 	var out []string
 	for n, v := range vars {
-		if !(v.defined || v.isArray) || !globMatch(pat, n, false) {
+		if !(v.defined || v.isArray || v.declared) || !globMatch(pat, n, false) {
 			continue
 		}
 		if keep != nil && !keep(v) {

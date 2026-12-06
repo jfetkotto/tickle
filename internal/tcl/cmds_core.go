@@ -524,14 +524,14 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 
 func cmdGlobal(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
-		return "", wrongArgs("global varName ?varName ...?")
+		return "", nil
 	}
 	if in.cur == in.global {
 		return "", nil
 	}
 	for _, n := range c.Args[1:] {
 		_, tail, _ := splitQualified(n)
-		v := in.globalNS.lookupOrCreate(strings.TrimLeft(n, ":"))
+		v := in.globalNS.lookupOrCreate(strings.TrimPrefix(n, "::"))
 		in.cur.vars[tail] = v
 	}
 	return "", nil
@@ -595,7 +595,24 @@ func cmdUpvar(in *Interp, c *Call) (string, error) {
 		if v == nil {
 			return "", errorf("bad variable name %q", args[i])
 		}
-		in.cur.vars[args[i+1]] = v
+		local := args[i+1]
+		if _, _, elem := splitVarName(local); elem {
+			return "", errorf("bad variable name %q: can't create a scalar variable that looks like an array element", local)
+		}
+		if qual, tail, q := splitQualified(local); q {
+			var ns *namespace
+			if qual == "" {
+				ns = in.globalNS
+			} else {
+				ns = in.findNS(qual, false)
+			}
+			if ns == nil {
+				return "", errorf("can't create %q: parent namespace doesn't exist", local)
+			}
+			ns.vars[tail] = v
+			continue
+		}
+		in.cur.vars[local] = v
 	}
 	return "", nil
 }

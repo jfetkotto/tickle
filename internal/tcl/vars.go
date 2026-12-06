@@ -25,6 +25,9 @@ type variable struct {
 	searches []*arraySearch
 	hasDef   bool
 	def      string
+	// declared marks a namespace variable made by "variable", which info
+	// vars lists even before it is set.
+	declared bool
 	// home is the frame whose exit unsets the variable, when it is local.
 	home *frame
 }
@@ -146,6 +149,9 @@ func (in *Interp) noSuchVar(full, op string) error {
 func (in *Interp) SetVar(full, val string) error {
 	name, idx, elem := splitVarName(full)
 	v := in.lookup(name, true)
+	if v == nil {
+		return errorf("can't set %q: parent namespace doesn't exist", full)
+	}
 	if v.isConst && !(elem && v.defined) {
 		return constErr("set", full)
 	}
@@ -238,12 +244,14 @@ func (in *Interp) UnsetVar(full string) error {
 			return errorf("can't unset %q: no such element in array", full)
 		}
 		delete(v.arr, idx)
+		v.searches = nil
 		if v.hasTraces() {
 			in.unsetTraces(v, name, idx, true)
 		}
 		delete(v.elemTraces, idx)
 		return nil
 	}
+	v.declared = false
 	if in.cur != in.global && v.home != in.cur {
 		// A linked variable (global, upvar, namespace) is emptied in
 		// place so the variable it names is unset for everyone.

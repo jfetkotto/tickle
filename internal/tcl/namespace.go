@@ -124,7 +124,7 @@ func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, st
 	if qual == "" {
 		ns = in.globalNS
 	} else {
-		ns = in.findNS(qual, create)
+		ns = in.findNS(qual, false)
 	}
 	if ns == nil {
 		return nil, tail
@@ -205,11 +205,11 @@ func (in *Interp) evalInNS(ns *namespace, c *Call, i int) (string, error) {
 // cmdVariable implements "variable name ?value? ...".
 func cmdVariable(in *Interp, c *Call) (string, error) {
 	a := c.Args[1:]
-	if len(a) == 0 {
-		return "", wrongArgs("variable ?name value...? name ?value?")
-	}
 	for i := 0; i < len(a); i += 2 {
 		name := a[i]
+		if _, _, elem := splitVarName(name); elem {
+			return "", errorf("can't define %q: name refers to an element in an array", name)
+		}
 		m, tail := in.resolveVar(name, true)
 		if m == nil {
 			return "", errorf("can't define %q: parent namespace doesn't exist", name)
@@ -222,6 +222,7 @@ func cmdVariable(in *Interp, c *Call) (string, error) {
 			v = &variable{}
 			m[tail] = v
 		}
+		v.declared = true
 		if i+1 < len(a) {
 			if v.isArray {
 				return "", errorf("can't set %q: variable is array", name)
