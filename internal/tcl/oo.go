@@ -512,7 +512,7 @@ func (in *Interp) ooRun(cc *ooCall, args []string) (string, error) {
 	case m.forward != nil:
 		words := append(append([]string(nil), m.forward...), args...)
 		saved := in.cur
-		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true}
+		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true, oo: cc}
 		in.cur = f
 		defer func() { in.cur = saved }()
 		if _, key, ok := in.findCmd(words[0]); ok {
