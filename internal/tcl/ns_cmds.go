@@ -924,6 +924,7 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 		names, tab := in.ensTable(d)
 		var prefix []string
 		found := false
+		fullSub := sub
 		if p, ok := tab[sub]; ok {
 			prefix, found = p, true
 		} else if d.prefix {
@@ -935,7 +936,7 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 				}
 			}
 			if n == 1 {
-				prefix, found = tab[full], true
+				prefix, found, fullSub = tab[full], true, full
 			}
 		}
 		if !found {
@@ -990,7 +991,8 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 		words := append([]string{}, prefix...)
 		words = append(words, args[1:subIdx]...)
 		words = append(words, args[subIdx+1:]...)
-		if !strings.HasPrefix(words[0], "::") {
+		orig := append([]string(nil), words...)
+		if !strings.HasPrefix(words[0], "::") && d.ns.prefix() != "" {
 			if _, ok := in.cmds[d.ns.prefix()+words[0]]; ok {
 				words[0] = "::" + d.ns.prefix() + words[0]
 			}
@@ -999,7 +1001,8 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 		nc.Args = words
 		r, err := in.invoke(&nc)
 		if e, ok := err.(*Exception); ok && e.Code == CodeError && e.ErrorCode == "TCL WRONGARGS" {
-			rewriteWrongArgs(e, words, len(prefix)+len(d.params), JoinList(args[:subIdx+1]))
+			rewriteWrongArgs(e, words, len(prefix)+len(d.params), JoinList(append(append([]string(nil), args[:subIdx]...), fullSub)))
+			_ = orig
 		}
 		return r, err
 	}
@@ -1015,6 +1018,9 @@ func rewriteWrongArgs(e *Exception, words []string, inserted int, repl string) {
 		return
 	}
 	const lead = "wrong # args: should be \""
+	if strings.HasPrefix(words[0], "::") && !strings.HasPrefix(e.Value, lead+words[0]) {
+		words = append([]string{strings.TrimPrefix(words[0], "::")}, words[1:]...)
+	}
 	from := JoinList(words[:inserted])
 	if strings.HasPrefix(e.Value, lead+from) {
 		rest := e.Value[len(lead)+len(from):]
@@ -1022,6 +1028,22 @@ func rewriteWrongArgs(e *Exception, words []string, inserted int, repl string) {
 			e.Value = lead + repl + rest
 		}
 		return
+	}
+	if inserted >= 2 && strings.HasPrefix(e.Value, lead+JoinList(words[:1])+" ") {
+		rest := e.Value[len(lead)+len(JoinList(words[:1])):]
+		ok := true
+		for i := 1; i < inserted; i++ {
+			j := strings.IndexAny(rest[1:], " \"")
+			if !strings.HasPrefix(rest, " ") || j < 0 {
+				ok = false
+				break
+			}
+			rest = rest[1+j:]
+		}
+		if ok {
+			e.Value = lead + repl + rest
+			return
+		}
 	}
 	if inserted >= 2 && (words[0] == "apply" || words[0] == "::apply") {
 		label := words[0] + " lambdaExpr"
