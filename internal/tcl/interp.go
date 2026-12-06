@@ -626,6 +626,7 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 		return "", err
 	}
 	in.noteCommand(cmd.Text, cmd.Pos.Line)
+	in.cmdCount++
 	in.okExtra = nil
 	args := make([]string, 0, len(cmd.Words))
 	expanded := false
@@ -737,7 +738,9 @@ func (in *Interp) invoke(c *Call) (string, error) {
 			return "", e
 		}
 	}
-	in.cmdCount++
+	if !compiledCmd(c) {
+		in.cmdCount++
+	}
 	if len(in.stepTraces) == 0 && len(cmd.etraces) == 0 {
 		return in.dispatch(cmd, c)
 	}
@@ -840,4 +843,37 @@ func (in *Interp) evalPart(p parse.Part) (string, error) {
 var inlineCmds = map[string]bool{
 	"if": true, "for": true, "while": true, "foreach": true, "lmap": true,
 	"catch": true, "try": true,
+}
+
+// compiledNames are the commands Tcl compiles to bytecode, which therefore
+// count once towards "info cmdcount" where other commands count twice.
+var compiledNames = map[string]bool{
+	"append": true, "break": true, "catch": true, "concat": true, "continue": true, "dict": true, "expr": true,
+	"for": true, "foreach": true, "global": true, "if": true, "incr": true, "lappend": true, "lassign": true,
+	"lindex": true, "linsert": true, "list": true, "llength": true, "lmap": true, "lrange": true, "lremove": true,
+	"lrepeat": true, "lreplace": true, "lset": true, "regexp": true, "regsub": true, "return": true,
+	"set": true, "string": true, "switch": true, "throw": true, "try": true, "unset": true, "upvar": true,
+	"variable": true, "while": true, "yield": true,
+}
+
+func compiledCmd(c *Call) bool {
+	name := strings.TrimPrefix(c.Args[0], "::")
+	if compiledNames[name] {
+		return true
+	}
+	if len(c.Args) < 2 {
+		return false
+	}
+	switch name {
+	case "info":
+		return c.Args[1] == "exists" || c.Args[1] == "level" || c.Args[1] == "object"
+	case "array":
+		return c.Args[1] == "exists" || c.Args[1] == "get" || c.Args[1] == "set" || c.Args[1] == "unset"
+	case "namespace":
+		switch c.Args[1] {
+		case "code", "current", "qualifiers", "tail", "upvar", "which":
+			return true
+		}
+	}
+	return false
 }

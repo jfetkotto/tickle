@@ -151,6 +151,12 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 	}
 	t := testSpec{name: a[0], desc: a[1], match: "exact", codes: []int{0, 2}}
 	rest := a[2:]
+	unwrapped := false
+	if len(rest) == 1 {
+		if l, err := tcl.SplitList(rest[0]); err == nil && len(l) > 1 && len(l)%2 == 0 && strings.HasPrefix(l[0], "-") {
+			rest, unwrapped = l, true
+		}
+	}
 	if len(rest) > 0 && strings.HasPrefix(rest[0], "-") && len(rest)%2 == 0 {
 		for i := 0; i < len(rest); i += 2 {
 			v := rest[i+1]
@@ -198,13 +204,19 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		s.res.Skipped++
 		return "", nil
 	}
+	run := func(text string, idx int) (string, error) {
+		if unwrapped {
+			return in.EvalTextAs(text, "::tcltest::RunTest")
+		}
+		return in.EvalArgAs(c, idx, "::tcltest::RunTest")
+	}
 	if t.setup != "" {
-		if _, err := in.EvalArgAs(c, t.setupIdx, "::tcltest::RunTest"); err != nil {
+		if _, err := run(t.setup, t.setupIdx); err != nil {
 			s.fail(t, "setup failed: "+err.Error())
 			return "", nil
 		}
 	}
-	got, err := in.EvalArgAs(c, t.bodyIdx, "::tcltest::RunTest")
+	got, err := run(t.body, t.bodyIdx)
 	code := 0
 	if err != nil {
 		if e, ok := err.(*tcl.Exception); ok {
@@ -214,7 +226,7 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		}
 	}
 	if t.cleanup != "" {
-		_, _ = in.EvalArgAs(c, t.cleanupIdx, "::tcltest::RunTest")
+		_, _ = run(t.cleanup, t.cleanupIdx)
 	}
 	okCode := false
 	for _, c := range t.codes {

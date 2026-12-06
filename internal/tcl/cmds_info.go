@@ -149,8 +149,15 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		var out []string
+		pat := ""
+		if len(a) > 0 {
+			pat = a[0]
+			if strings.HasPrefix(pat, "::") {
+				pat = strings.TrimLeft(pat, ":")
+			}
+		}
 		for n, v := range in.globalNS.vars {
-			if (v.defined || v.isArray) && (len(a) == 0 || globMatch(a[0], n, false)) {
+			if (v.defined || v.isArray) && (len(a) == 0 || globMatch(pat, n, false)) {
 				out = append(out, n)
 			}
 		}

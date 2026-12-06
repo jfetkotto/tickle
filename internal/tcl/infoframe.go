@@ -120,3 +120,16 @@ func (in *Interp) EvalArgAs(c *Call, i int, procName string) (string, error) {
 	defer func() { in.execFrame, in.execProc, in.execLambda = sf, sp, sl }()
 	return in.evalBody(c, i)
 }
+
+// EvalTextAs is EvalArgAs for script text that is not an argument of c.
+func (in *Interp) EvalTextAs(text, procName string) (string, error) {
+	cmd, _, ok := in.findCmd(procName)
+	if !ok || cmd.proc == nil {
+		return in.Eval(text)
+	}
+	sf, sp, sl := in.execFrame, in.execProc, in.execLambda
+	in.execFrame = &frame{level: in.cur.level + 1, caller: in.cur, fake: true}
+	in.execProc, in.execLambda = cmd.proc, ""
+	defer func() { in.execFrame, in.execProc, in.execLambda = sf, sp, sl }()
+	return in.Eval(text)
+}

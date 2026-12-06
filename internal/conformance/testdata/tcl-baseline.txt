@@ -17,7 +17,7 @@ foreach.test 43
 format.test 220
 if.test 65
 incr.test 69
-info.test 237
+info.test 242
 join.test 9
 lindex.test 46
 linsert.test 28
@@ -25,7 +25,7 @@ list.test 78
 llength.test 6
 lmap.test 61
 lrange.test 1760
-lrepeat.test 4
+lrepeat.test 8
 lreplace.test 3579
 lsearch.test 163
 lset.test 3
