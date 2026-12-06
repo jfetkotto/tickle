@@ -23,7 +23,7 @@ lindex.test 47
 linsert.test 28
 list.test 78
 llength.test 6
-lmap.test 65
+lmap.test 66
 lrange.test 1760
 lrepeat.test 11
 lreplace.test 3580

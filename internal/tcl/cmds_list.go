@@ -399,7 +399,7 @@ func cmdLmap(in *Interp, c *Call) (string, error) {
 					val = g.items[idx]
 				}
 				if err := in.SetVar(v, val); err != nil {
-					if in.execProc != nil {
+					if in.execLambda != "" {
 						return "", c.context(err, "setting lmap loop variable %q", v)
 					}
 					return "", addContext(err, "setting lmap loop variable %q", v)
