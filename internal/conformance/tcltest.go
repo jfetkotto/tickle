@@ -67,10 +67,32 @@ func (s *shim) install() {
 		}
 		return "", nil
 	})
-	for _, name := range []string{"makeFile", "removeFile", "viewFile", "makeDirectory", "removeDirectory", "temporaryDirectory", "workingDirectory"} {
+	// Files made by the tests live in memory; the interpreter reads them
+	// back through the resolver.
+	reg("makeFile", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		if len(c.Args) < 3 {
+			return "", fmt.Errorf("wrong # args: should be \"makeFile contents name ?directory?\"")
+		}
+		path := "/tmp/tcltest/" + c.Args[2]
+		memFiles[path] = c.Args[1]
+		return path, nil
+	})
+	reg("removeFile", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		if len(c.Args) >= 2 {
+			delete(memFiles, "/tmp/tcltest/"+c.Args[1])
+		}
+		return "", nil
+	})
+	reg("viewFile", func(in *tcl.Interp, c *tcl.Call) (string, error) {
+		if len(c.Args) < 2 {
+			return "", fmt.Errorf("wrong # args: should be \"viewFile name\"")
+		}
+		return memFiles["/tmp/tcltest/"+c.Args[1]], nil
+	})
+	for _, name := range []string{"makeDirectory", "removeDirectory", "temporaryDirectory", "workingDirectory"} {
 		reg(name, func(in *tcl.Interp, c *tcl.Call) (string, error) {
-			if len(c.Args) > 2 {
-				return c.Args[2], nil
+			if len(c.Args) > 1 {
+				return "/tmp/tcltest/" + c.Args[1], nil
 			}
 			return ".", nil
 		})
@@ -293,7 +315,13 @@ func (r *Result) Names() []string {
 // directory, and nothing else.
 type dirResolver struct{ dir string }
 
+// memFiles holds the files tests make with makeFile, by path.
+var memFiles = map[string]string{}
+
 func (d dirResolver) ReadFile(path, from string) (string, string, error) {
+	if text, ok := memFiles[path]; ok {
+		return text, path, nil
+	}
 	p := filepath.Join(d.dir, filepath.Base(path))
 	b, err := os.ReadFile(p)
 	return string(b), p, err

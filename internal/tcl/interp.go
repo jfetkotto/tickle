@@ -244,6 +244,7 @@ func New(opts Options) *Interp {
 		textCache:   map[string]*parse.Script{},
 		exprCache:   map[exprKey]*exprNode{},
 		file:        opts.File,
+		scriptFile:  opts.File,
 	}
 	in.globalNS = newNamespace("::", nil)
 	in.global = &frame{vars: in.globalNS.vars, ns: in.globalNS, nsFrame: true}

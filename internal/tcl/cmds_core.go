@@ -730,6 +730,9 @@ func cmdSource(in *Interp, c *Call) (string, error) {
 	if err != nil {
 		return "", errorf("couldn't read file %q: %v", c.Args[1], err)
 	}
+	saved := in.scriptFile
+	in.scriptFile = resolved
+	defer func() { in.scriptFile = saved }()
 	return in.EvalFile(resolved, text)
 }
 
