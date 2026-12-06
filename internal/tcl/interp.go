@@ -152,6 +152,7 @@ type command struct {
 	ctraces, etraces []*execTrace
 	// onDelete runs when the command is deleted.
 	onDelete func()
+	coro     *coro
 }
 
 type aliasDef struct{}
@@ -230,6 +231,7 @@ type Interp struct {
 	lastResult string
 	litPos     map[string]litLoc
 	child      *childState
+	curCoro    *coro
 	rng        *rngState
 }
 
@@ -257,6 +259,7 @@ func New(opts Options) *Interp {
 	in.execFrame = in.global
 	registerCore(in)
 	registerMathCommands(in)
+	registerCoro(in)
 	for k, v := range map[string]string{
 		"platform": "unix", "os": "Linux", "osVersion": "0", "machine": "x86_64",
 		"byteOrder": "littleEndian", "wordSize": "8", "pointerSize": "8",

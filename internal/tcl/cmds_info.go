@@ -93,6 +93,8 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			return "", e
 		}
 		switch {
+		case cmd.coro != nil:
+			return "coroutine", nil
 		case cmd.origin != "":
 			return "import", nil
 		case cmd.proc != nil:
@@ -258,7 +260,10 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		if err := args(0, 0, ""); err != nil {
 			return "", err
 		}
-		return "", nil
+		if in.curCoro == nil {
+			return "", nil
+		}
+		return "::" + in.curCoro.key, nil
 	case "class", "object":
 		return "", errorf("invalid command name %q", "oo::"+sub)
 	}

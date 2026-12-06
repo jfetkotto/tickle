@@ -350,6 +350,18 @@ func (in *Interp) VarNames() []string {
 
 // callProc runs a user defined procedure.
 func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
+	r, err := in.callProcBody(p, c)
+	for err != nil {
+		tc, ok := err.(*tailcallErr)
+		if !ok {
+			break
+		}
+		r, err = in.Eval(JoinList(tc.words))
+	}
+	return r, err
+}
+
+func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 	if in.depth >= in.opts.MaxDepth {
 		return "", errorf("too many nested evaluations (infinite loop?)")
 	}
