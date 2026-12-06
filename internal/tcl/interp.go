@@ -346,6 +346,15 @@ func (in *Interp) Eval(text string) (string, error) {
 	return in.evalScriptUnit(s)
 }
 
+// evalBare evaluates text without a script frame of its own.
+func (in *Interp) evalBare(text string) (string, error) {
+	s, err := in.parseText(text, in.file, 0, 0)
+	if err != nil {
+		return "", err
+	}
+	return in.evalScriptUnit(s)
+}
+
 // Run evaluates text as a top-level script: a return that reaches the top
 // completes normally with its value. A break or continue that escapes is
 // returned as an Exception with that code, as Tcl_Eval reports it.
@@ -522,6 +531,11 @@ func (in *Interp) evalWordBody(w *parse.Word, text string, inline bool) (string,
 
 func (in *Interp) runBodyScript(s *parse.Script, w *parse.Word, inline bool) (string, error) {
 	lit := w != nil && w.Kind == parse.Braced
+	if inline && w != nil {
+		if _, ok := w.Literal(); ok {
+			return in.evalScript(s)
+		}
+	}
 	if inline && lit {
 		return in.evalScript(s)
 	}

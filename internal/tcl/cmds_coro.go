@@ -107,7 +107,7 @@ func cmdCoroutine(in *Interp, c *Call) (string, error) {
 			}
 		}()
 		<-co.resume
-		res, err := in.Eval(JoinList(words))
+		res, err := in.evalBare(JoinList(words))
 		co.yield <- coMsg{val: res, err: err, fin: true}
 	}()
 	co.started = true
@@ -227,7 +227,7 @@ func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
 		if r.probe == nil {
 			break
 		}
-		res, err := in.Eval(JoinList(r.probe))
+		res, err := in.evalBare(JoinList(r.probe))
 		co.yield <- coMsg{val: res, err: err}
 	}
 	val := r.val
@@ -236,7 +236,7 @@ func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
 	for len(co.injects) > 0 {
 		inj := co.injects[len(co.injects)-1]
 		co.injects = co.injects[:len(co.injects)-1]
-		res, err := in.Eval(JoinList(append(append([]string(nil), inj...), op, val)))
+		res, err := in.evalBare(JoinList(append(append([]string(nil), inj...), op, val)))
 		if err != nil {
 			return "", err
 		}
