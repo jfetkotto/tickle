@@ -5,10 +5,10 @@
 # is/ranges edge cases, namespace ensembles and unknown handlers, upvar/uplevel edge cases.
 append.test 39
 apply.test 0
-cmdIL.test 96
+cmdIL.test 139
 concat.test 9
 dict.test 301
-error.test 147
+error.test 282
 eval.test 12
 expr-old.test 430
 expr.test 2131
@@ -27,7 +27,7 @@ lmap.test 60
 lrange.test 1760
 lrepeat.test 4
 lreplace.test 3579
-lsearch.test 55
+lsearch.test 163
 lset.test 0
 namespace.test 133
 parse.test 20
@@ -43,5 +43,5 @@ subst.test 27
 switch.test 79
 uplevel.test 46
 upvar.test 26
-var.test 52
+var.test 53
 while.test 46

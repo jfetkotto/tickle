@@ -122,6 +122,17 @@ func expectedInt(s string) *Exception {
 	return e
 }
 
+// expectedFloat is the error for a value that is not a number.
+func expectedFloat(s string) *Exception {
+	what := `"` + s + `"`
+	if l, err := SplitList(s); err == nil && len(l) > 1 {
+		what = "a list"
+	}
+	e := errorf("expected floating-point number but got %s", what)
+	e.ErrorCode = "TCL VALUE NUMBER"
+	return e
+}
+
 func cmdAppend(in *Interp, c *Call) (string, error) {
 	if err := checkArgs(c, 1, -1, "append varName ?value ...?"); err != nil {
 		return "", err
