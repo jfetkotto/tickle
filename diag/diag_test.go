@@ -3,8 +3,6 @@ package diag
 import (
 	"encoding/json"
 	"testing"
-
-	"github.com/jfetkotto/upfparse/source"
 )
 
 func TestSeverityRoundTrip(t *testing.T) {
@@ -33,7 +31,7 @@ func TestDiagnosticString(t *testing.T) {
 	d := Diagnostic{
 		Code:     CodeSyntaxError,
 		Severity: Error,
-		Range:    source.Position{File: "a.upf", Line: 2, Character: 4},
+		Range:    Position{File: "a.upf", Line: 2, Character: 4},
 		Message:  "missing close brace",
 	}
 	want := "a.upf:3:5: error[syntax-error]: missing close brace"
@@ -44,10 +42,10 @@ func TestDiagnosticString(t *testing.T) {
 
 func TestSortIsStable(t *testing.T) {
 	ds := []Diagnostic{
-		{Code: "b", Range: source.Position{File: "z", Line: 1}},
-		{Code: "a", Range: source.Position{File: "a", Line: 5}},
-		{Code: "a", Range: source.Position{File: "a", Line: 1, Character: 3}},
-		{Code: "c", Range: source.Position{File: "a", Line: 1, Character: 3}},
+		{Code: "b", Range: Position{File: "z", Line: 1}},
+		{Code: "a", Range: Position{File: "a", Line: 5}},
+		{Code: "a", Range: Position{File: "a", Line: 1, Character: 3}},
+		{Code: "c", Range: Position{File: "a", Line: 1, Character: 3}},
 	}
 	Sort(ds)
 	got := ""

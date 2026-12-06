@@ -12,8 +12,6 @@ package diag
 import (
 	"fmt"
 	"sort"
-
-	"github.com/jfetkotto/upfparse/source"
 )
 
 // Severity ranks a diagnostic. The values are ordered from most to least
@@ -56,7 +54,7 @@ func ParseSeverity(name string) (Severity, bool) {
 // Related points at a second location that explains a diagnostic, such as the
 // first definition a duplicate clashes with.
 type Related struct {
-	Range   source.Position
+	Range   Position
 	Message string
 }
 
@@ -64,7 +62,7 @@ type Related struct {
 type Diagnostic struct {
 	Code     string
 	Severity Severity
-	Range    source.Position
+	Range    Position
 	Message  string
 	Related  []Related
 }
