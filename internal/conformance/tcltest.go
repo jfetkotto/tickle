@@ -277,7 +277,7 @@ func (s *shim) matches(t testSpec, got string) bool {
 		r, err := s.in.Call("string", "match", t.result, got)
 		return err == nil && r == "1"
 	case "regexp":
-		r, err := s.in.Call("regexp", t.result, got)
+		r, err := s.in.Call("regexp", "--", t.result, got)
 		return err == nil && r == "1"
 	}
 	if script, ok := s.custom[t.match]; ok {
