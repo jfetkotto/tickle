@@ -39,6 +39,8 @@ type frame struct {
 	// marks a "namespace eval" frame, whose variables are the namespace's.
 	ns      *namespace
 	nsFrame bool
+	// order is the order the procedure's arguments were declared in.
+	order []string
 	// fake marks the stand-in frame EvalArgAs makes.
 	fake bool
 }
@@ -269,7 +271,10 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 	f := newFrame(in.cur, in.cur.level+1, p.ns)
 	f.procName = p.name
 	f.args = c.Args
-	args := c.Args[1:]
+	args := c.Args[1+p.skip:]
+	for _, pr := range p.params {
+		f.order = append(f.order, pr.name)
+	}
 	for i, pr := range p.params {
 		switch {
 		case pr.name == "args" && i == len(p.params)-1:
@@ -317,7 +322,15 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 		return r, err
 	}
 	if e.Code == CodeError {
-		addContext(e, "procedure %q line %d", f.args[0], e.Line)
+		if p.lambda != "" {
+			text := p.lambda
+			if len(text) > 60 {
+				text = text[:60] + "..."
+			}
+			addContext(e, "lambda term %q line %d", text, e.Line)
+		} else {
+			addContext(e, "procedure %q line %d", f.args[0], e.Line)
+		}
 	}
 	switch e.Code {
 	case CodeReturn:
@@ -384,7 +397,7 @@ func (in *Interp) parseBodyAt(p *procDef) (s *scriptT, err error) {
 // it was invoked by, and for a lambda the apply command with its argument.
 func procLabel(p *procDef, c *Call) string {
 	if p.name == "apply lambdaExpr" {
-		return c.Args[0] + " lambdaExpr"
+		return JoinList([]string{c.Args[0]}) + " lambdaExpr"
 	}
-	return c.Args[0]
+	return JoinList([]string{c.Args[0]})
 }

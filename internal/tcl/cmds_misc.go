@@ -759,21 +759,39 @@ func cmdApply(in *Interp, c *Call) (string, error) {
 	}
 	lam, err := SplitList(c.Args[1])
 	if err != nil || len(lam) < 2 || len(lam) > 3 {
-		return "", errorf("can't interpret %q as a lambda expression", c.Args[1])
+		e := errorf("can't interpret %q as a lambda expression", c.Args[1])
+		e.ErrorCode = "TCL VALUE LAMBDA"
+		return "", e
+	}
+	nsName := "::"
+	if len(lam) == 3 {
+		nsName = lam[2]
+		if !strings.HasPrefix(nsName, "::") {
+			nsName = "::" + nsName
+		}
+	}
+	ns := in.findNS(nsName, false)
+	if ns == nil {
+		e := errorf("namespace %q not found", nsName)
+		e.ErrorCode = "TCL LOOKUP NAMESPACE " + nsName
+		return "", e
 	}
 	plist, err := SplitList(lam[0])
 	if err != nil {
+		return "", addContext(err, "parsing lambda expression %q", c.Args[1])
+	}
+	params, err := parseParams(plist)
+	if err != nil {
+		if e, ok := err.(*Exception); ok {
+			e.addInfo("\n    (parsing lambda expression \"" + c.Args[1] + "\")")
+		}
 		return "", err
 	}
-	ns := in.cur.ns
-	if len(lam) == 3 {
-		ns = in.findNS(lam[2], true)
-	}
-	p := &procDef{name: "apply lambdaExpr", ns: ns, body: lam[1], file: in.file, lambda: c.Args[1]}
+	p := &procDef{name: "apply lambdaExpr", ns: ns, body: lam[1], file: in.file, lambda: c.Args[1], params: params, skip: 1}
 	if w := c.Word(1); w != nil && w.Kind == parse.Braced {
 		if f, ok := in.topSource(); ok {
-			// The lambda text is itself a script of one command, whose second
-			// word is the body, so the body's position is known.
+			// The lambda text is itself a list whose second word is the
+			// body, so the body's position is known.
 			if ws := parse.ParseListAt(in.file, c.Args[1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ws) >= 2 {
 				if bw := ws[1]; bw.Kind == parse.Braced {
 					p.abs, p.file = true, f
@@ -782,18 +800,7 @@ func cmdApply(in *Interp, c *Call) (string, error) {
 			}
 		}
 	}
-	for _, e := range plist {
-		parts, err := SplitList(e)
-		if err != nil || len(parts) == 0 || len(parts) > 2 {
-			return "", errorf("argument with no name")
-		}
-		pr := param{name: parts[0]}
-		if len(parts) == 2 {
-			pr.def, pr.hasDef = parts[1], true
-		}
-		p.params = append(p.params, pr)
-	}
-	call := &Call{Args: append([]string{"apply"}, c.Args[2:]...), Cmd: c.Cmd, Pos: c.Pos, expanded: true}
+	call := &Call{Args: c.Args, Cmd: c.Cmd, Pos: c.Pos, expanded: true, words: c.words}
 	return in.callProc(p, call)
 }
 

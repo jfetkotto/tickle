@@ -404,6 +404,27 @@ func (in *Interp) infoVars(a []string, keep func(*variable) bool) string {
 		out = append(out, prefix+n)
 	}
 	sort.Strings(out)
+	if len(in.cur.order) > 0 && prefix == "" && len(a) == 0 {
+		// A procedure's arguments come first, in the order declared.
+		have := map[string]bool{}
+		for _, n := range out {
+			have[n] = true
+		}
+		var first []string
+		done := map[string]bool{}
+		for _, n := range in.cur.order {
+			if have[n] && !done[n] {
+				first = append(first, n)
+				done[n] = true
+			}
+		}
+		for _, n := range out {
+			if !done[n] {
+				first = append(first, n)
+			}
+		}
+		out = first
+	}
 	return JoinList(out)
 }
 

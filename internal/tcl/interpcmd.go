@@ -390,7 +390,11 @@ func (in *Interp) interpAlias(a []string) (string, error) {
 		g.ns = tgt.globalNS
 		tgt.cur = &g
 		defer func() { tgt.cur = saved }()
-		return tgt.Call(words...)
+		r, err := tgt.Call(words...)
+		if e, ok := err.(*Exception); ok && e.Code == CodeError && e.ErrorCode == "TCL WRONGARGS" {
+			rewriteWrongArgs(e, words, 1+len(al.args), c.Args[0])
+		}
+		return r, err
 	}}
 	return name, nil
 }

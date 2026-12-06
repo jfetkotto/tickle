@@ -958,18 +958,42 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 		nc.Args = words
 		r, err := in.invoke(&nc)
 		if e, ok := err.(*Exception); ok && e.Code == CodeError && e.ErrorCode == "TCL WRONGARGS" {
-			inserted := len(prefix) + len(d.params)
-			if inserted <= len(words) {
-				const lead = "wrong # args: should be \""
-				from := JoinList(words[:inserted])
-				if strings.HasPrefix(e.Value, lead+from) {
-					rest := e.Value[len(lead)+len(from):]
-					if rest == "" || rest[0] == ' ' || rest[0] == '"' {
-						e.Value = lead + JoinList(args[:subIdx+1]) + rest
-					}
-				}
-			}
+			rewriteWrongArgs(e, words, len(prefix)+len(d.params), JoinList(args[:subIdx+1]))
 		}
 		return r, err
+	}
+}
+
+// rewriteWrongArgs makes a "wrong # args" message from a command reached
+// through an ensemble or alias name the words the user typed (repl) in place
+// of the first inserted words of the call. A lambda's usage starts with
+// "apply lambdaExpr", and the arguments the alias or map supplied are
+// dropped from the parameter list that follows.
+func rewriteWrongArgs(e *Exception, words []string, inserted int, repl string) {
+	if inserted > len(words) {
+		return
+	}
+	const lead = "wrong # args: should be \""
+	from := JoinList(words[:inserted])
+	if strings.HasPrefix(e.Value, lead+from) {
+		rest := e.Value[len(lead)+len(from):]
+		if rest == "" || rest[0] == ' ' || rest[0] == '"' {
+			e.Value = lead + repl + rest
+		}
+		return
+	}
+	if inserted >= 2 && (words[0] == "apply" || words[0] == "::apply") {
+		label := words[0] + " lambdaExpr"
+		if strings.HasPrefix(e.Value, lead+label) {
+			rest := e.Value[len(lead)+len(label):]
+			for i := 2; i < inserted && strings.HasPrefix(rest, " "); i++ {
+				j := strings.IndexAny(rest[1:], " \"")
+				if j < 0 {
+					break
+				}
+				rest = rest[1+j:]
+			}
+			e.Value = lead + repl + rest
+		}
 	}
 }

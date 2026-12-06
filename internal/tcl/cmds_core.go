@@ -500,17 +500,11 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 			p.abs, p.file = true, f
 		}
 	}
-	for _, e := range plist {
-		parts, err := SplitList(e)
-		if err != nil || len(parts) == 0 || len(parts) > 2 {
-			return "", errorf("procedure %q has argument with no name", c.Args[1])
-		}
-		pr := param{name: parts[0]}
-		if len(parts) == 2 {
-			pr.def, pr.hasDef = parts[1], true
-		}
-		p.params = append(p.params, pr)
+	params, err := parseParams(plist)
+	if err != nil {
+		return "", err
 	}
+	p.params = params
 	if old, ok := in.cmds[key]; ok {
 		delete(in.cmds, key)
 		in.fireCommandTraces(old, key, "", "delete")
@@ -794,4 +788,41 @@ func (in *Interp) setGlobal(name, val string) {
 		return
 	}
 	in.globalNS.vars[name] = &variable{val: val, defined: true}
+}
+
+// parseParams reads the formal parameters of a proc or lambda.
+func parseParams(plist []string) ([]param, error) {
+	var out []param
+	for _, e := range plist {
+		parts, err := SplitList(e)
+		if err != nil {
+			return nil, err
+		}
+		fail := func(msg string) error {
+			ne := errorf("%s", msg)
+			ne.ErrorCode = "TCL OPERATION PROCESSARGSPEC FORMALARGUMENTFORMAT"
+			return ne
+		}
+		if len(parts) > 2 {
+			return nil, fail(`too many fields in argument specifier "` + e + `"`)
+		}
+		if len(parts) == 0 || parts[0] == "" {
+			return nil, fail("argument with no name")
+		}
+		name := parts[0]
+		for i := 0; i < len(name)-1; i++ {
+			if name[i] == '(' && name[len(name)-1] == ')' {
+				return nil, fail(`formal parameter "` + name + `" is an array element`)
+			}
+			if name[i] == ':' && name[i+1] == ':' {
+				return nil, fail(`formal parameter "` + name + `" is not a simple name`)
+			}
+		}
+		pr := param{name: name}
+		if len(parts) == 2 {
+			pr.def, pr.hasDef = parts[1], true
+		}
+		out = append(out, pr)
+	}
+	return out, nil
 }

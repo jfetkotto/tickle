@@ -157,6 +157,9 @@ type command struct {
 type aliasDef struct{}
 
 type procDef struct {
+	// skip is the number of words after the command name that are not
+	// arguments (the lambda of apply).
+	skip   int
 	name   string
 	params []param
 	body   string
