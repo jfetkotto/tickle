@@ -2,6 +2,7 @@ package tcl
 
 import (
 	"math"
+	"math/big"
 	"strconv"
 	"strings"
 )
@@ -448,7 +449,7 @@ func newArithSeries(useDoubles bool, start, end, step, count *seqArg) (string, e
 	if useDoubles {
 		if math.IsNaN(dstart + float64(length-1)*dstep) {
 			e := errorf("domain error: argument not in valid range")
-			e.ErrorCode = "ARITH DOMAIN"
+			e.ErrorCode = "ARITH DOMAIN {domain error: argument not in valid range}"
 			return "", e
 		}
 		if precision < 0 {
@@ -462,6 +463,11 @@ func newArithSeries(useDoubles bool, start, end, step, count *seqArg) (string, e
 			out = append(out, formatFloat(arithRound(d, precision)))
 		}
 	} else {
+		last := new(big.Int).Mul(big.NewInt(length-1), big.NewInt(istep))
+		last.Add(last, big.NewInt(istart))
+		if !last.IsInt64() {
+			return "", errorf("invalid arithmetic series parameter values")
+		}
 		for i := int64(0); i < length; i++ {
 			out = append(out, strconv.FormatInt(istart+i*istep, 10))
 		}

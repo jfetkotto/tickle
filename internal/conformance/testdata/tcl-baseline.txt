@@ -30,7 +30,7 @@ lrange.test 1760
 lrepeat.test 11
 lreplace.test 3580
 lsearch.test 165
-lseq.test 106
+lseq.test 109
 lset.test 7
 mathfunc.test 98
 mathop.test 385
