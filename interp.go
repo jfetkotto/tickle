@@ -144,6 +144,10 @@ type command struct {
 	proc *procDef
 	// origin is the qualified name an imported command was imported from.
 	origin string
+	// link is the command the import pointed at, kept so the import still
+	// works while its delete traces run after the origin has gone.
+	link  *command
+	dying bool
 	// alias and ensemble mark commands made by interp alias and namespace
 	// ensemble create.
 	alias    *aliasDef

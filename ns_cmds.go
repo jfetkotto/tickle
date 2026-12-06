@@ -537,7 +537,7 @@ func (in *Interp) nsImport(a []string) (string, error) {
 				continue
 			}
 			dst := in.cur.ns.prefix() + name
-			cp := &command{name: name, origin: key}
+			cp := &command{name: name, origin: key, link: cmd}
 			old, exists := in.cmds[dst]
 			if exists && !force {
 				if old.origin != "" && in.realKey(dst) == in.realKey(key) {
@@ -593,7 +593,11 @@ func (in *Interp) followImport(cmd *command) *command {
 		if i > 100 {
 			return nil
 		}
-		cmd = in.cmds[cmd.origin]
+		next := in.cmds[cmd.origin]
+		if next == nil && cmd.dying {
+			next = cmd.link
+		}
+		cmd = next
 	}
 	return cmd
 }
@@ -605,8 +609,13 @@ func (in *Interp) dropDangling() {
 		for k, c := range in.cmds {
 			if c.origin != "" {
 				if _, ok := in.cmds[c.origin]; !ok {
-					delete(in.cmds, k)
+					// The traces run while the link still works, as in Tcl.
+					c.dying = true
 					in.fireCommandTraces(c, k, "", "delete")
+					c.dying = false
+					if cur, ok := in.cmds[k]; ok && cur == c {
+						delete(in.cmds, k)
+					}
 					changed = true
 				}
 			}
