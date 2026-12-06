@@ -11,6 +11,11 @@ against a host-supplied design, and a linter. It must never depend on any
 particular host tool (sprout, sigils, svparse). Hosts adapt to the
 interfaces in `upf/query`, not the other way round.
 
+Public API is `diag`, `upf`, `upf/model`, `upf/query`, `lint` and
+`cmd/upfparse`. Everything else (the Tcl parser and interpreter, helpers)
+lives under `internal/` and is promoted only when a host needs it, since a
+public package cannot be taken back.
+
 ## Git commits
 
 Never add a `Co-Authored-By: Claude ...` trailer (or any other AI-attribution
