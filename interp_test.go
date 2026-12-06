@@ -166,9 +166,7 @@ var differential = []string{
 }
 
 func TestAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	for _, s := range differential {
 		want := tclsh(t, s)
 		got := run(s)

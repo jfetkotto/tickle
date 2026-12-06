@@ -82,9 +82,7 @@ func compareWithTclsh(t *testing.T, src string) {
 }
 
 func TestAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	for _, src := range []string{
 		`a b c`, `{a b} "c d"`, `{a {b} c}`, `{a \} b}`, "{a \\\n  b}", "a \\\n b", `\n\t\\`,
 		`\101 \7 \18 \400`, `\x41 \x4 \xg \x41C \x414 \x0041`, `é \u41 \U0001F600 \u`, `\a\b\f\r\v`, `\q \é`,
@@ -95,9 +93,7 @@ func TestAgainstTclsh(t *testing.T) {
 }
 
 func TestAgainstTclshRandom(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	alphabet := []string{"a", "b", " ", "{", "}", `"`, `\`, "\n", ";", "x", "4", "2", "u", "0", "1", "7", "#", "]", "(", ")", "é"}
 	rng := rand.New(rand.NewSource(1))
 	n := 600
@@ -114,5 +110,21 @@ func TestAgainstTclshRandom(t *testing.T) {
 			continue
 		}
 		compareWithTclsh(t, src)
+	}
+}
+
+// requireTclsh skips the test unless tclsh is Tcl 9.1, the version the
+// differential tests were written against. Other versions differ in commands
+// (lseq, const, mathfuncs) and messages, so comparing with them is noise.
+func requireTclsh(t testing.TB) {
+	t.Helper()
+	cmd := exec.Command("tclsh")
+	cmd.Stdin = strings.NewReader("puts [info patchlevel]")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Skip("tclsh not installed")
+	}
+	if v := strings.TrimSpace(string(out)); !strings.HasPrefix(v, "9.1.") {
+		t.Skipf("tclsh is %s, tests need 9.1", v)
 	}
 }

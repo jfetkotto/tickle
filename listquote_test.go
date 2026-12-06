@@ -14,9 +14,7 @@ import (
 // TestListQuotingAgainstTclsh checks QuoteElement against what tclsh's own
 // "list" produces, for random elements, as first and as later elements.
 func TestListQuotingAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	alphabet := []string{"a", "b", " ", "{", "}", `"`, `\`, "\n", "\t", ";", "[", "]", "$", "#", "é", "x", "1", "-", "(", ")"}
 	rng := rand.New(rand.NewSource(7))
 	var inputs []string

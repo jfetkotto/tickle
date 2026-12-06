@@ -1,7 +1,6 @@
 package tickle
 
 import (
-	"os/exec"
 	"testing"
 )
 
@@ -35,9 +34,7 @@ var miscScripts = []string{
 }
 
 func TestMiscAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	for _, s := range miscScripts {
 		want := tclsh(t, s)
 		if got := run(s); got != want {
@@ -47,9 +44,7 @@ func TestMiscAgainstTclsh(t *testing.T) {
 }
 
 func TestCoroutinesAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	for _, s := range coroScripts {
 		want := tclsh(t, s)
 		if got := run(s); got != want {

@@ -59,9 +59,7 @@ func compareBatch(t *testing.T, scripts []string) {
 }
 
 func TestLsearchLsortAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	r := rand.New(rand.NewSource(7))
 	lists := []string{`{}`, `{a b c}`, `{c b a}`, `{1 2 3 10 20}`, `{10 9 8 7 7 1}`, `{a1 a10 a2 A1 b}`, `{3.5 1e2 -4 0.1}`, `{{a 3} {b 1} {c 2} {a 1}}`, `{{1 {x y}} {2 {p q}} {0 {m n}}}`,
 		`{a b c d e f}`, `{x 1 y 2 z 3}`, `{B a C b A c}`, `{1 1 2 2 3 3}`, `{apple Banana cherry}`}
@@ -105,9 +103,7 @@ func TestLsearchLsortAgainstTclsh(t *testing.T) {
 }
 
 func TestExtraCommandsAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	r := rand.New(rand.NewSource(11))
 	nums := []string{"0", "1", "5", "-3", "10", "2", "0.5", "1.5", "-2.5", "3", "x", "1e1"}
 	var scripts []string
@@ -142,9 +138,7 @@ func TestExtraCommandsAgainstTclsh(t *testing.T) {
 }
 
 func TestTraceConstAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	pre := `proc tr {args} {lappend ::log $args}; set ::log {}; `
 	body := []string{
 		`trace add variable x write tr; set x 1; set x 2; set ::log`,
@@ -194,9 +188,7 @@ func TestTraceConstAgainstTclsh(t *testing.T) {
 }
 
 func TestArrayAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	pre := `array set a {x 1 y 2 z 3}; `
 	body := []string{
 		`array names a`, `lsort [array names a]`, `lsort [array names a x*]`, `array names a -exact y`, `array names a -regexp {[xy]}`, `array names a -bogus x`, `array names nosuch`,
@@ -223,9 +215,7 @@ func TestArrayAgainstTclsh(t *testing.T) {
 }
 
 func TestInfoAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	pre := `namespace eval n {variable v 1; proc p {a {b 2} args} {}; proc q {} {}; namespace eval m {proc r {} {}}}; proc top {x} {set l 1; upvar 0 ::n::v lv; global tcl_version; list [info vars] [info locals] [info level] [info level 0] [info level -1]}; set g 1; const K 3; `
 	body := []string{
 		`lsort [info commands n::*]`, `lsort [info procs n::*]`, `info commands top`, `info commands nosuch`, `info procs top`, `info procs set`, `namespace eval n {lsort [info procs]}`,
@@ -248,12 +238,26 @@ func TestInfoAgainstTclsh(t *testing.T) {
 }
 
 func TestMathFuncsAgainstTclsh(t *testing.T) {
-	if _, err := exec.LookPath("tclsh"); err != nil {
-		t.Skip("tclsh not installed")
-	}
+	requireTclsh(t)
 	var scripts []string
 	for _, e := range []string{`signbit(-0.0)`, `signbit(2)`, `signbit(-3)`, `dim(5,3)`, `dim(3,5)`, `dim(2.5,1)`, `trunc(2.7)`, `trunc(-2.7)`, `trunc(5)`, `logb(8)`, `logb(0)`, `log2(8)`, `log2(5)`, `exp2(3)`, `expm1(1e-5)`, `log1p(1e-5)`, `cbrt(27)`, `cbrt(-8)`, `copysign(3,-1)`, `copysign(3,1)`, `erf(0.5)`, `erfc(0.5)`, `gamma(5)`, `gamma(0)`, `gamma(-1)`, `lgamma(0)`, `acosh(2)`, `asinh(1)`, `atanh(1)`, `atanh(2)`, `fma(2,3,4)`, `ldexp(1,4)`, `ldexp(1.5,2)`, `nextafter(1,2)`, `nextafter(1,0)`, `remainder(7,3)`, `remainder(8,3)`, `remainder(1,0)`, `fma(1,2)`, `ldexp(1,2.5)`, `acosh(0.5)`, `dim(1,2,3)`, `trunc(1e300)`, `trunc(inf)`, `signbit(nan)`, `logb(inf)`, `copysign(inf,-1)`, `erf(abc)`, `cbrt("x")`} {
 		scripts = append(scripts, "expr {"+e+"}")
 	}
 	compareBatch(t, scripts)
+}
+
+// requireTclsh skips the test unless tclsh is Tcl 9.1, the version the
+// differential tests were written against. Other versions differ in commands
+// (lseq, const, mathfuncs) and messages, so comparing with them is noise.
+func requireTclsh(t testing.TB) {
+	t.Helper()
+	cmd := exec.Command("tclsh")
+	cmd.Stdin = strings.NewReader("puts [info patchlevel]")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Skip("tclsh not installed")
+	}
+	if v := strings.TrimSpace(string(out)); !strings.HasPrefix(v, "9.1.") {
+		t.Skipf("tclsh is %s, tests need 9.1", v)
+	}
 }
