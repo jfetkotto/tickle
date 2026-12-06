@@ -623,15 +623,8 @@ func (in *Interp) registerOOHelpers() {
 			}
 			return JoinList([]string{decl, n.name}), nil
 		case "call":
-			var l []string
-			for _, x := range cc.chain {
-				decl := "object"
-				if x.owner != nil {
-					decl = x.owner.obj.name
-				}
-				l = append(l, JoinList([]string{decl, x.name, x.kind}))
-			}
-			return JoinList([]string{JoinList(l), strconv.Itoa(cc.idx)}), nil
+			name := cc.name
+			return JoinList([]string{in.callElements(cc.chain, cc.nfilters, name, cc.unknown), strconv.Itoa(cc.idx)}), nil
 		}
 		return "", nil
 	})
@@ -906,16 +899,8 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 		if len(a) != 2 {
 			return "", wrongArgs("info object call objName methodName")
 		}
-		ch := o.methodChain(a[1])
-		var l []string
-		for _, x := range ch {
-			decl := "object"
-			if x.owner != nil {
-				decl = x.owner.obj.name
-			}
-			l = append(l, JoinList([]string{decl, x.name, x.kind}))
-		}
-		return JoinList(l), nil
+		chain, nf, unk := in.ooBuildChain(o, a[1], false, false)
+		return in.callElements(chain, nf, a[1], unk), nil
 	}
 	return "", nil
 }
@@ -1032,7 +1017,12 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 		}
 		return in.methodInfo(sub, m, a[1])
 	case "call":
-		return "", nil
+		if len(a) != 2 {
+			return "", wrongArgs("info class call className methodName")
+		}
+		fake := &ooObject{class: cl, methods: map[string]*ooMethod{}}
+		chain, nf, unk := in.ooBuildChain(fake, a[1], false, false)
+		return in.callElements(chain, nf, a[1], unk), nil
 	}
 	return "", nil
 }

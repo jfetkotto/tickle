@@ -19,6 +19,7 @@ type ooMethod struct {
 	// placeholder is a visibility setting for a method not defined (yet).
 	placeholder bool
 	filterDecl  *ooClass  // for a filter step: the class that declared it
+	orig        *ooMethod
 	owner       *ooClass  // declaring class, nil for an object method
 	ownerO      *ooObject // declaring object for an object method
 	kind        string    // "method", "constructor", "destructor", "filter"
@@ -36,7 +37,7 @@ type ooClass struct {
 	mixins    []*ooClass
 	mixinOf   []*ooClass
 	mixinObjs []*ooObject // objects with this class as a mixin
-	defClass  *namespace // definition namespaces (TIP 524)
+	defClass  *namespace  // definition namespaces (TIP 524)
 	defInst   *namespace
 	slot      bool
 	filters   []string
@@ -72,6 +73,7 @@ type ooCall struct {
 	label    string
 	typed    string // the object name as the caller wrote it
 	pub      bool   // called from outside the object
+	unknown  bool   // running the unknown method for name
 }
 
 type ooState struct {
@@ -426,34 +428,52 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		return "", wrongArgs(c.Args[0] + " method ?arg ...?")
 	}
 	name, args := c.Args[1], c.Args[2:]
-	chain := o.methodChain(name)
+	chain, nf, unknown := in.ooBuildChain(o, name, public, true)
+	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0], pub: public, nfilters: nf, unknown: unknown}
+	if unknown {
+		cc.name = "unknown"
+		return in.ooRun(cc, append([]string{name}, args...))
+	}
+	return in.ooRun(cc, args)
+}
+
+// ooBuildChain lists what a call of name on o runs: filters, then the method
+// or, failing that, the unknown method.
+func (in *Interp) ooBuildChain(o *ooObject, name string, public, running bool) (chain []*ooMethod, nfilters int, unknown bool) {
+	chain = o.methodChain(name)
 	if len(chain) > 0 && public && !chain[0].public {
 		chain = nil
 	}
-	if pm := in.privateMethodFor(o, name); pm != nil {
-		chain = append([]*ooMethod{pm}, chain...)
+	if running {
+		if pm := in.privateMethodFor(o, name); pm != nil {
+			chain = append([]*ooMethod{pm}, chain...)
+		}
 	}
 	if len(chain) == 0 {
-		um := o.methodChain("unknown")
-		cc := &ooCall{obj: o, chain: um, name: "unknown", typed: c.Args[0], pub: public, caller: in.curOOCall()}
-		return in.ooRun(cc, append([]string{name}, args...))
+		chain = o.methodChain("unknown")
+		unknown = true
 	}
-	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0], pub: public}
-	if fl := o.allFilters(); len(fl) > 0 && !in.inFilter() {
+	if fl := o.allFilters(); len(fl) > 0 && !(running && in.inFilter()) {
 		var pre []*ooMethod
+		seen := map[*ooMethod]bool{}
 		for _, f := range fl {
-			if fm := o.methodChain(f.name); len(fm) > 0 {
-				m := *fm[0]
+			for _, fm := range o.methodChain(f.name) {
+				if seen[fm] {
+					continue
+				}
+				seen[fm] = true
+				m := *fm
 				m.filterDecl = f.decl
+				m.orig = fm
 				pre = append(pre, &m)
 			}
 		}
 		if len(pre) > 0 {
-			cc.chain = append(pre, chain...)
-			cc.nfilters = len(pre)
+			chain = append(pre, chain...)
+			nfilters = len(pre)
 		}
 	}
-	return in.ooRun(cc, args)
+	return chain, nfilters, unknown
 }
 
 // inFilter reports whether a filter is running, as methods it calls are not
@@ -909,4 +929,33 @@ func privVarKey(cc *ooCall, name string) string {
 		}
 	}
 	return name
+}
+
+// callElements describes a call chain the way "info object call" and
+// "self call" do: type, name, declarer and implementation of each step.
+func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unknown bool) string {
+	var out []string
+	for i, x := range chain {
+		typ, nm := "method", name
+		switch {
+		case i < nfilters:
+			typ, nm = "filter", x.name
+		case unknown:
+			typ, nm = "unknown", "unknown"
+		}
+		decl := "object"
+		if x.owner != nil {
+			decl = x.owner.obj.name
+		}
+		impl := "method"
+		switch {
+		case x.builtin != nil:
+			impl = "core method: " + QuoteElement(x.name, false)
+			impl = `core method: "` + x.name + `"`
+		case x.forward != nil:
+			impl = "forward"
+		}
+		out = append(out, JoinList([]string{typ, nm, decl, impl}))
+	}
+	return JoinList(out)
 }
