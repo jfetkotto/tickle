@@ -55,8 +55,20 @@ func cmdSet(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	if len(c.Args) == 3 {
+		name, _, elem := splitVarName(c.Args[1])
+		var v0 *variable
+		epoch := 0
+		if elem {
+			if v0 = in.lookup(name, false); v0 != nil {
+				epoch = v0.epoch
+			}
+		}
 		if err := in.SetVar(c.Args[1], c.Args[2]); err != nil {
 			return "", err
+		}
+		if v0 != nil && v0.epoch != epoch {
+			// A write trace unset the array: nothing is left to return.
+			return "", nil
 		}
 		// A write trace may have changed or removed the value.
 		if v, ok, _ := in.readVar(c.Args[1], false); ok {

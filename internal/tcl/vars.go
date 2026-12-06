@@ -20,6 +20,7 @@ type variable struct {
 	traces     []*varTrace
 	elemTraces map[string][]*varTrace
 	tracing    bool
+	epoch      int // counts unsets of the whole variable
 	// searches are the active array searches; hasDef and def are the array's
 	// default value for elements that do not exist.
 	searches []*arraySearch
@@ -117,10 +118,14 @@ func (in *Interp) readVar(full string, fire bool) (val string, exists bool, err 
 		v, idx, elem = v.linkArr, v.linkKey, true
 	}
 	if fire && v.hasTraces() && !(elem && !v.isArray) {
+		epoch := v.epoch
 		if err := in.runTraces(v, name, idx, elem, "read", "can't read "+quote(full)); err != nil {
 			return "", false, err
 		}
 		// A trace may have unset the variable.
+		if elem && v.epoch != epoch {
+			return "", false, nil
+		}
 		if nv := in.lookup(name, false); nv == nil {
 			return "", false, nil
 		} else if nv.linkArr == nil {
@@ -329,6 +334,7 @@ func (in *Interp) UnsetVar(full string) error {
 		return nil
 	}
 	v.declared = false
+	v.epoch++
 	wasArray := v.isArray
 	if v.isArray {
 		v.arrGone = true
