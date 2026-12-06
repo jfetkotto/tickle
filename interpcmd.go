@@ -176,11 +176,13 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 			script = concatArgs(a[1:])
 		} else if w := c.Word(3); w != nil && w.Kind == parse.Braced {
 			if f, ok := in.topSource(); ok {
-				r, err := t.evalSourceAt(f, script, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+				r, err := in.nonNRE(func() (string, error) {
+					return t.evalSourceAt(f, script, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+				})
 				return in.childTop(t, r, err)
 			}
 		}
-		r, err := t.Eval(script)
+		r, err := in.nonNRE(func() (string, error) { return t.Eval(script) })
 		return in.childTop(t, r, err)
 	case "issafe":
 		if err := need(0, 1, "?path?"); err != nil {

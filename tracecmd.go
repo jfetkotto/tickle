@@ -123,7 +123,7 @@ func (in *Interp) runExecTraces(list []*execTrace, op string, words []string, co
 		savedSteps := in.stepTraces
 		in.stepTraces = nil
 		savedExtra := in.okExtra
-		_, err := in.Eval(t.cmd + " " + JoinList(args))
+		_, err := in.nonNRE(func() (string, error) { return in.Eval(t.cmd + " " + JoinList(args)) })
 		in.okExtra = savedExtra
 		in.stepTraces = savedSteps
 		t.active = false

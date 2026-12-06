@@ -812,12 +812,6 @@ func (in *Interp) registerOOBuiltins() {
 			return "", wrongArgs(cc.disp() + " varname varName")
 		}
 		key := privVarKey(in.curOOCall(), args[0])
-		if v := cc.obj.ns.vars[key]; v != nil && v.linkArr != nil {
-			// A variable linked to an array element names that element.
-			if q := in.qualifiedVarName(v.linkArr, in.globalNS); q != "" {
-				return q + "(" + v.linkKey + ")", nil
-			}
-		}
 		if cc.obj.ns.vars[key] == nil && !strings.Contains(args[0], "(") {
 			cc.obj.ns.vars[key] = &variable{}
 		}
