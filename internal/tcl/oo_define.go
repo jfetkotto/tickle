@@ -14,8 +14,28 @@ func ooVisibleByName(name string) bool {
 
 // ooDefine evaluates a definition script with the define commands available.
 func (in *Interp) ooDefine(d *ooDef, script string) error {
-	_, err := in.ooDefineRun(d, func() (string, error) { return in.Eval(script) })
+	_, err := in.ooDefineScript(d, script)
 	return err
+}
+
+// ooDefineScript runs a definition script, adding its context to an error.
+func (in *Interp) ooDefineScript(d *ooDef, script string) (string, error) {
+	r, err := in.ooDefineRun(d, func() (string, error) { return in.Eval(script) })
+	if e, ok := err.(*Exception); ok && e.Code == CodeError {
+		name := d.obj.name
+		if len(name) > 30 {
+			name = name[:30] + "..."
+		}
+		what := "object"
+		switch {
+		case d.cls != nil:
+			what = "class"
+		case d.obj.cls != nil && d.selfDef:
+			what = "class object"
+		}
+		addContext(err, "in definition script for %s \"%s\" line %d", what, name, e.Line)
+	}
+	return r, err
 }
 
 // ooDefineDirect runs one definition command given as words.
@@ -109,6 +129,9 @@ func (in *Interp) registerOODefine() {
 			d, err := in.ooCurDef()
 			if err != nil {
 				return "", err
+			}
+			if d.obj.dead {
+				return "", ooErr("TCL OO MONKEY_BUSINESS", "this command cannot be called when the object has been deleted")
 			}
 			if d.object != obj || (!d.object && d.obj.cls != d.cls) {
 				return "", ooErr("TCL OO MONKEY_BUSINESS", "attempt to misuse API")
@@ -229,9 +252,9 @@ func (in *Interp) registerOODefine() {
 		if len(c.Args) < 2 {
 			return "", wrongArgs("self subcommand ?arg ...?")
 		}
-		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix}
+		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix, selfDef: true}
 		if len(c.Args) == 2 {
-			return in.ooDefineRun(sub, func() (string, error) { return in.Eval(c.Args[1]) })
+			return in.ooDefineScript(sub, c.Args[1])
 		}
 		call := &Call{Args: c.Args[1:], Cmd: c.Cmd, Pos: c.Pos, expanded: true}
 		return in.ooDefineRun(sub, func() (string, error) { return in.invoke(call) })

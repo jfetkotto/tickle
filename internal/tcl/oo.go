@@ -18,7 +18,7 @@ type ooMethod struct {
 	private bool
 	// placeholder is a visibility setting for a method not defined (yet).
 	placeholder bool
-	filterDecl  *ooClass // for a filter step: the class that declared it
+	filterDecl  *ooClass  // for a filter step: the class that declared it
 	owner       *ooClass  // declaring class, nil for an object method
 	ownerO      *ooObject // declaring object for an object method
 	kind        string    // "method", "constructor", "destructor", "filter"
@@ -85,10 +85,11 @@ type ooState struct {
 }
 
 type ooDef struct {
-	obj    *ooObject
-	cls    *ooClass // nil for objdefine
-	object bool
-	prefix string // the command words an error message starts with
+	obj     *ooObject
+	cls     *ooClass // nil for objdefine
+	object  bool
+	prefix  string // the command words an error message starts with
+	selfDef bool   // made by "self" in a class definition
 }
 
 func (d *ooDef) wrong(usage string) error { return wrongArgs(d.prefix + usage) }
@@ -405,7 +406,7 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		cc := &ooCall{obj: o, chain: um, name: "unknown", typed: c.Args[0], pub: public, caller: in.curOOCall()}
 		return in.ooRun(cc, append([]string{name}, args...))
 	}
-	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0]}
+	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0], pub: public}
 	if fl := o.allFilters(); len(fl) > 0 && !in.inFilter() {
 		var pre []*ooMethod
 		for _, f := range fl {
@@ -607,11 +608,19 @@ func (in *Interp) registerOOBuiltins() {
 		if len(args) == 0 {
 			return "", wrongArgs(cc.disp() + " eval arg ?arg ...?")
 		}
-		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true}
+		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true, oo: cc}
 		saved := in.cur
 		in.cur = f
 		defer func() { in.cur = saved }()
-		return in.Eval(concatArgs(args))
+		r, err := in.Eval(concatArgs(args))
+		if e, ok := err.(*Exception); ok && e.Code == CodeError {
+			who := cc.obj.name
+			if !cc.pub {
+				who = cc.disp()
+			}
+			addContext(err, "in \"%s eval\" script line %d", who, e.Line)
+		}
+		return r, err
 	})
 	in.addBuiltin(st.object, "variable", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
 		fr := in.cur
