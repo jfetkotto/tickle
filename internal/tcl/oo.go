@@ -190,7 +190,22 @@ func (o *ooObject) methodChain(name string) []*ooMethod {
 			out = append(out, mm)
 		}
 	}
-	return out
+	if len(o.mixins) == 0 {
+		return out
+	}
+	// An implementation reached twice runs at its last position.
+	seen := map[*ooMethod]bool{}
+	var rev []*ooMethod
+	for i := len(out) - 1; i >= 0; i-- {
+		if !seen[out[i]] {
+			seen[out[i]] = true
+			rev = append(rev, out[i])
+		}
+	}
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	return rev
 }
 
 // publicMethods names the methods that can be called from outside.
@@ -390,8 +405,8 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		return "", errorf("invalid command name %q", c.Args[0])
 	}
 	if len(c.Args) < 2 {
-		if o.isSlot(in) {
-			cc := &ooCall{obj: o, chain: o.methodChain("unknown"), name: "unknown", typed: c.Args[0]}
+		if um := o.methodChain("unknown"); len(um) > 0 && (o.isSlot(in) || um[0].builtin == nil) {
+			cc := &ooCall{obj: o, chain: um, name: "unknown", typed: c.Args[0], pub: public, caller: in.curOOCall()}
 			return in.ooRun(cc, nil)
 		}
 		return "", wrongArgs(c.Args[0] + " method ?arg ...?")
@@ -625,6 +640,12 @@ func (in *Interp) registerOOBuiltins() {
 	in.addBuiltin(st.object, "variable", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
 		fr := in.cur
 		for _, n := range args {
+			if strings.Contains(n, "::") {
+				return "", errorf("variable name %q illegal: must not contain namespace separator", n)
+			}
+			if strings.HasSuffix(n, ")") && strings.Contains(n, "(") {
+				return "", errorf("can't define %q: name refers to an element in an array", n)
+			}
 			v := cc.obj.ns.vars[n]
 			if v == nil {
 				v = &variable{}
@@ -639,6 +660,9 @@ func (in *Interp) registerOOBuiltins() {
 	in.addBuiltin(st.object, "varname", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
 		if len(args) != 1 {
 			return "", wrongArgs(cc.disp() + " varname varName")
+		}
+		if cc.obj.ns.vars[args[0]] == nil && !strings.Contains(args[0], "(") {
+			cc.obj.ns.vars[args[0]] = &variable{}
 		}
 		return cc.obj.ns.name + "::" + args[0], nil
 	})
