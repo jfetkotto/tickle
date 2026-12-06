@@ -285,16 +285,19 @@ func (in *Interp) registerOODefine() {
 		if len(c.Args) < 2 {
 			return "", wrongArgs("self subcommand ?arg ...?")
 		}
-		sub := &ooDef{obj: d.obj, object: true}
-		in.oo.def = append(in.oo.def, sub)
-		defer func() { in.oo.def = in.oo.def[:len(in.oo.def)-1] }()
-		cmd := st.objNS.prefix() + c.Args[1]
-		if cc, ok := in.cmds[cmd]; ok {
-			return cc.fn(in, &Call{Args: c.Args[1:]})
+		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix}
+		if len(c.Args) == 2 {
+			return in.ooDefineRun(sub, func() (string, error) { return in.Eval(c.Args[1]) })
 		}
-		return "", errorf("invalid command name %q", c.Args[1])
+		call := &Call{Args: c.Args[1:], Cmd: c.Cmd, Pos: c.Pos, expanded: true}
+		return in.ooDefineRun(sub, func() (string, error) { return in.invoke(call) })
 	})
-	reg(st.objNS, "self", true, func(in *Interp, d *ooDef, c *Call) (string, error) { return "", nil })
+	reg(st.objNS, "self", true, func(in *Interp, d *ooDef, c *Call) (string, error) {
+		if len(c.Args) != 1 {
+			return "", wrongArgs("self")
+		}
+		return d.obj.name, nil
+	})
 	reg(st.objNS, "class", true, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) != 2 {
 			return "", d.wrong("class className")
