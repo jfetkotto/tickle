@@ -120,6 +120,15 @@ func (in *Interp) findNS(name string, create bool) *namespace {
 func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, string) {
 	qual, tail, q := splitQualified(name)
 	if !q {
+		// Tcl 8.6: in a namespace-level frame, an unqualified name that is
+		// not a variable of the namespace falls back to a global one.
+		if in.cur.nsFrame && in.cur.ns != in.globalNS {
+			if _, here := in.cur.vars[name]; !here {
+				if _, glob := in.globalNS.vars[name]; glob {
+					return in.globalNS.vars, name
+				}
+			}
+		}
 		return in.cur.vars, name
 	}
 	var ns *namespace

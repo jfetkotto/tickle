@@ -1439,6 +1439,9 @@ func registerMathOps(in *Interp) {
 		case 0:
 			return "1", nil
 		case 1:
+			if _, err := strVal(a[0]).number("**", ""); err != nil {
+				return "", err
+			}
 			v, err := unaryOp("+", strVal(a[0]))
 			return v.String(), err
 		}

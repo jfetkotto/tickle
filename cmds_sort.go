@@ -102,7 +102,11 @@ func (p indexPath) follow(v string) (string, error) {
 		if i < 0 || i >= len(l) {
 			var e *Exception
 			if i < 0 {
-				e = errorf("element %d missing from sublist %q", i, v)
+				raw := x.off
+				if x.fromEnd {
+					raw += len(l) - 1
+				}
+				e = errorf("element %d missing from sublist %q", raw, v)
 			} else {
 				e = errorf("element %d missing from sublist %q", i, v)
 			}
