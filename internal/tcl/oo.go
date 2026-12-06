@@ -300,7 +300,7 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 		st.next++
 		nsName = "::oo::Obj" + strconv.Itoa(st.next)
 	} else if _, ok := in.findNSExact(nsName); ok {
-		return nil, ooErr("TCL OO NAMESPACE_IN_USE", "%s already exists", nsName)
+		return nil, ooErr("TCL OO NAMESPACE_IN_USE", "can't create namespace %q: already exists", nsName)
 	}
 	st.ids++
 	o := &ooObject{name: full, key: key, class: cls, methods: map[string]*ooMethod{}, id: st.ids}

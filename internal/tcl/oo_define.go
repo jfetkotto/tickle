@@ -483,8 +483,11 @@ func cmdOOCopy(in *Interp, c *Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if len(c.Args) > 3 && in.globalNS.walk(nsSegments(c.Args[3]), false) != nil {
+		return "", ooErr("TCL OO NAMESPACE_IN_USE", "%s refers to an existing namespace", c.Args[3])
+	}
 	name := ""
-	if len(c.Args) > 2 {
+	if len(c.Args) > 2 && c.Args[2] != "" {
 		name = c.Args[2]
 	} else {
 		in.oo.next++
