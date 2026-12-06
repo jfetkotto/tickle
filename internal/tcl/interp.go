@@ -41,6 +41,7 @@ type Exception struct {
 	// Stack is the errorstack, and stackStarted says it has begun.
 	Stack        []string
 	stackStarted bool
+	stackLogged  bool
 	// HasCode is set when ErrorCode was given, even if empty.
 	HasCode bool
 	// Extra holds further option pairs given to return.
@@ -138,6 +139,8 @@ type command struct {
 	// ensemble create.
 	alias    *aliasDef
 	ensemble *ensembleDef
+	// ctraces and etraces are the command and execution traces.
+	ctraces, etraces []*execTrace
 }
 
 type aliasDef struct{}
@@ -165,6 +168,10 @@ type param struct {
 
 // Interp is a Tcl interpreter. It is not safe for concurrent use.
 type Interp struct {
+	// stepTraces are the execution traces of the commands being run that
+	// have enterstep or leavestep operations.
+	stepTraces [][]*execTrace
+
 	// okExtra holds the extra options of a return that completed normally,
 	// for catch and try to report.
 	okExtra []string
@@ -531,6 +538,11 @@ func (in *Interp) logCommand(err error, text string, line int) {
 // logStack extends the error's stack (see "info errorstack"): the innermost
 // command first, then one entry for the frame each logged command ran in.
 func (in *Interp) logStack(e *Exception, text string) {
+	if e.stackLogged {
+		// A failing execution trace has already described this level.
+		e.stackLogged = false
+		return
+	}
 	if !e.stackStarted {
 		e.stackStarted = true
 		e.Stack = []string{"INNER", text}
@@ -565,6 +577,11 @@ func (in *Interp) appendCommand(e *Exception, text string) {
 		lead = "while executing"
 	}
 	e.addInfo("\n    " + lead + "\n\"" + text + "\"")
+	// Code that traces ::errorInfo expects it written as the error unwinds.
+	if v, ok := in.globalNS.vars["errorInfo"]; ok && v.hasTraces() && !v.isArray {
+		v.val, v.defined = e.ErrorInfo, true
+		_ = in.runTraces(v, "errorInfo", "", false, "write", "can't set \"errorInfo\"")
+	}
 }
 
 // context adds a context line to err unless the command is compiled inline,
@@ -691,6 +708,45 @@ func (in *Interp) invoke(c *Call) (string, error) {
 		}
 	}
 	in.cmdCount++
+	if len(in.stepTraces) == 0 && len(cmd.etraces) == 0 {
+		return in.dispatch(cmd, c)
+	}
+	// A command watched by a step trace higher up runs the step traces.
+	steps := in.stepTraces
+	if len(steps) > 0 {
+		for _, l := range steps {
+			if err := in.runExecTraces(l, "enterstep", c.Args, 0, ""); err != nil {
+				return "", err
+			}
+		}
+	}
+	if err := in.runExecTraces(cmd.etraces, "enter", c.Args, 0, ""); err != nil {
+		return "", err
+	}
+	hasStep := false
+	for _, t := range cmd.etraces {
+		if t.has("enterstep") || t.has("leavestep") {
+			hasStep = true
+		}
+	}
+	if hasStep {
+		in.stepTraces = append(append([][]*execTrace(nil), in.stepTraces...), cmd.etraces)
+	}
+	r, err := in.dispatch(cmd, c)
+	in.stepTraces = steps
+	code, res, _ := exceptionInfo(r, err)
+	if terr := in.runExecTraces(cmd.etraces, "leave", c.Args, code, res); terr != nil {
+		return "", terr
+	}
+	for _, l := range steps {
+		if terr := in.runExecTraces(l, "leavestep", c.Args, code, res); terr != nil {
+			return "", terr
+		}
+	}
+	return r, err
+}
+
+func (in *Interp) dispatch(cmd *command, c *Call) (string, error) {
 	saved := in.call
 	in.call = c
 	defer func() { in.call = saved }()

@@ -511,6 +511,10 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 		}
 		p.params = append(p.params, pr)
 	}
+	if old, ok := in.cmds[key]; ok {
+		delete(in.cmds, key)
+		in.fireCommandTraces(old, key, "", "delete")
+	}
 	in.cmds[key] = &command{name: key, proc: p}
 	return "", nil
 }
@@ -693,9 +697,12 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 		return "", errorf("can't rename %q: command doesn't exist", c.Args[1])
 	}
 	delete(in.cmds, old)
-	if c.Args[2] != "" {
+	if c.Args[2] == "" {
+		in.fireCommandTraces(cmd, old, "", "delete")
+	} else {
 		nw, _ := in.defineKey(c.Args[2])
 		in.cmds[nw] = cmd
+		in.fireCommandTraces(cmd, old, nw, "rename")
 		if cmd.ensemble != nil {
 			cmd.ensemble.key = nw
 		}

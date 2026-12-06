@@ -391,6 +391,7 @@ func (in *Interp) deleteNS(ns *namespace) {
 	for k, cmd := range in.cmds {
 		if strings.HasPrefix(k, prefix) || (cmd.ensemble != nil && cmd.ensemble.ns.dead) {
 			delete(in.cmds, k)
+			in.fireCommandTraces(cmd, k, "", "delete")
 		}
 	}
 	segs := nsSegments(ns.name)
