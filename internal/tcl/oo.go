@@ -18,7 +18,7 @@ type ooMethod struct {
 	private bool
 	// placeholder is a visibility setting for a method not defined (yet).
 	placeholder bool
-	filterDecl  *ooClass  // for a filter step: the class that declared it
+	filterDecl  *ooClass // for a filter step: the class that declared it
 	orig        *ooMethod
 	owner       *ooClass  // declaring class, nil for an object method
 	ownerO      *ooObject // declaring object for an object method
@@ -71,9 +71,10 @@ type ooCall struct {
 	nfilters int
 	caller   *ooCall
 	label    string
-	typed    string // the object name as the caller wrote it
-	pub      bool   // called from outside the object
-	unknown  bool   // running the unknown method for name
+	typed    string   // the object name as the caller wrote it
+	pub      bool     // called from outside the object
+	unknown  bool     // running the unknown method for name
+	words    []string // the words error messages start with, if not the call's
 }
 
 type ooState struct {
@@ -160,21 +161,21 @@ type ooFilter struct {
 
 func (o *ooObject) allFilters() []ooFilter {
 	var out []ooFilter
-	for _, n := range o.filters {
-		out = append(out, ooFilter{n, nil})
-	}
 	add := func(c *ooClass) {
 		for _, n := range c.filters {
 			out = append(out, ooFilter{n, c})
 		}
 	}
-	for _, c := range o.classChainOf() {
-		add(c)
-	}
 	for _, m := range o.mixins {
 		for _, c := range expandClass(m) {
 			add(c)
 		}
+	}
+	for _, n := range o.filters {
+		out = append(out, ooFilter{n, nil})
+	}
+	for _, c := range o.classChainOf() {
+		add(c)
 	}
 	return out
 }
@@ -182,20 +183,31 @@ func (o *ooObject) allFilters() []ooFilter {
 // methodChain lists the implementations of a method in call order.
 func (o *ooObject) methodChain(name string) []*ooMethod {
 	var out []*ooMethod
+	ok := func(mm *ooMethod) bool { return mm != nil && !mm.placeholder && !mm.private }
 	for _, m := range o.mixins {
 		for _, c := range expandClass(m) {
-			if mm := c.methods[name]; mm != nil && !mm.placeholder && !mm.private {
+			if mm := c.methods[name]; ok(mm) {
 				out = append(out, mm)
 			}
 		}
 	}
-	if mm := o.methods[name]; mm != nil && !mm.placeholder && !mm.private {
-		out = append(out, mm)
-	}
+	own := o.methods[name]
+	done := false
 	for _, c := range o.classChainOf() {
-		if mm := c.methods[name]; mm != nil && !mm.placeholder && !mm.private {
+		if c == o.class && !done {
+			// The object's own method comes before its class, but after
+			// the mixins of that class.
+			done = true
+			if ok(own) {
+				out = append(out, own)
+			}
+		}
+		if mm := c.methods[name]; ok(mm) {
 			out = append(out, mm)
 		}
+	}
+	if !done && ok(own) {
+		out = append(out, own)
 	}
 	if len(o.mixins) == 0 {
 		return out
@@ -557,6 +569,9 @@ func (in *Interp) ooRun(cc *ooCall, args []string) (string, error) {
 		typed = cc.obj.name
 	}
 	words := append([]string{typed, cc.name}, args...)
+	if cc.words != nil {
+		words = append(append([]string(nil), cc.words...), args...)
+	}
 	if cc.name == "<constructor>" || cc.name == "<destructor>" {
 		label := cc.label
 		if label == "" {

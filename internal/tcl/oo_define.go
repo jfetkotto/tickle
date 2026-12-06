@@ -654,20 +654,32 @@ func (in *Interp) registerOOHelpers() {
 			return "", err
 		}
 		if len(c.Args) < 2 {
-			return "", wrongArgs("nextto class ?arg ...?")
+			return "", wrongArgs("nextto class ?arg...?")
 		}
 		cl, err := in.ooFindClass(c.Args[1])
 		if err != nil {
+			if o, e2 := in.ooFindObject(c.Args[1]); e2 == nil && o.cls == nil {
+				return "", ooErr("TCL LOOKUP CLASS "+c.Args[1], "%q is not a class", c.Args[1])
+			}
 			return "", err
 		}
-		for i := cc.idx + 1; i < len(cc.chain); i++ {
-			if cc.chain[i].owner == cl {
+		found := false
+		for i, x := range cc.chain {
+			if x.owner != cl || i < cc.nfilters {
+				continue
+			}
+			found = true
+			if i > cc.idx {
 				nc := *cc
 				nc.idx = i
+				nc.words = []string{"nextto", c.Args[1]}
 				return in.ooRun(&nc, c.Args[2:])
 			}
 		}
-		return "", ooErr("TCL OO CLASS_NOT_IN_CALL", "%s does not refer to a class in the call chain", c.Args[1])
+		if found {
+			return "", ooErr("TCL OO CLASS_NOT_REACHABLE", "method implementation by %q not reachable from here", c.Args[1])
+		}
+		return "", ooErr("TCL OO CLASS_NOT_THERE", "method has no non-filter implementation by %q", c.Args[1])
 	})
 	reg("classvariable", func(in *Interp, c *Call) (string, error) {
 		cc, err := need(in, "classvariable")
@@ -825,6 +837,9 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 			return "0", nil
 		}
 	}
+	if sub == "call" && len(a) != 2 {
+		return "", wrongArgs("info object call objName methodName")
+	}
 	if len(a) < 1 {
 		return "", wrongArgs("info object " + sub + " objName")
 	}
@@ -925,11 +940,17 @@ func (in *Interp) methodInfo(sub string, m *ooMethod, name string) (string, erro
 }
 
 func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
+	if sub == "call" && len(a) != 2 {
+		return "", wrongArgs("info class call className methodName")
+	}
 	if len(a) < 1 {
 		return "", wrongArgs("info class " + sub + " className")
 	}
 	cl, err := in.ooFindClass(a[0])
 	if err != nil {
+		if o, e2 := in.ooFindObject(a[0]); e2 == nil && o.cls == nil {
+			return "", ooErr("TCL LOOKUP CLASS "+a[0], "%q is not a class", a[0])
+		}
 		return "", err
 	}
 	names := func(l []*ooClass) string {
