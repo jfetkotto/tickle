@@ -11,6 +11,7 @@ type coMsg struct {
 	fin   bool     // the coroutine body has finished
 	kill  bool     // unwind and exit
 	args  []string
+	toNS  *namespace
 	probe []string // coroprobe: run this in the coroutine, then stay suspended
 }
 
@@ -40,6 +41,7 @@ type coro struct {
 	done    bool
 	toMode  bool // suspended in yieldto
 	injects [][]string
+	cstack  int // callbacks from commands that cannot be suspended
 }
 
 type coKill struct{}
@@ -59,12 +61,18 @@ func (in *Interp) restoreCoro(s coroState) {
 func (in *Interp) enterCoro(co *coro, msg coMsg) coMsg {
 	outer := in.saveCoro()
 	in.restoreCoro(co.saved)
+	// The coroutine's own frames sit on top of the resumer's.
+	base := len(outer.cframes)
+	in.cframes = append(append([]*cmdFrame(nil), outer.cframes...), co.saved.cframes...)
 	in.curCoro = co
 	co.running = true
 	co.resume <- msg
 	reply := <-co.yield
 	co.running = false
 	co.saved = in.saveCoro()
+	if len(in.cframes) >= base {
+		co.saved.cframes = append([]*cmdFrame(nil), in.cframes[base:]...)
+	}
 	in.restoreCoro(outer)
 	if reply.fin {
 		co.done = true
@@ -115,6 +123,12 @@ func (in *Interp) finishResume(co *coro, r coMsg) (string, error) {
 		return r.val, r.err
 	}
 	if r.to != nil {
+		if r.toNS != nil && r.toNS.dead {
+			co.toMode = true
+			e := errorf("yieldto called in deleted namespace")
+			e.ErrorCode = "TCL COROUTINE YIELDTO_NO_NS"
+			return "", e
+		}
 		co.toMode = true
 		return in.Eval(JoinList(r.to))
 	}
@@ -163,6 +177,11 @@ func cmdYield(in *Interp, c *Call) (string, error) {
 		e.ErrorCode = "TCL COROUTINE ILLEGAL_YIELD"
 		return "", e
 	}
+	if co.cstack > 0 {
+		e := errorf("cannot yield: C stack busy")
+		e.ErrorCode = "TCL COROUTINE CANT_YIELD"
+		return "", e
+	}
 	val := ""
 	if len(c.Args) == 2 {
 		val = c.Args[1]
@@ -180,12 +199,17 @@ func cmdYieldto(in *Interp, c *Call) (string, error) {
 		e.ErrorCode = "TCL COROUTINE ILLEGAL_YIELD"
 		return "", e
 	}
+	if co.cstack > 0 {
+		e := errorf("cannot yield: C stack busy")
+		e.ErrorCode = "TCL COROUTINE CANT_YIELD"
+		return "", e
+	}
 	// Resolve the command now, in the namespace of the coroutine.
 	words := append([]string(nil), c.Args[1:]...)
 	if _, key, ok := in.findCmd(words[0]); ok {
 		words[0] = "::" + key
 	}
-	return in.suspend(co, coMsg{to: words})
+	return in.suspend(co, coMsg{to: words, toNS: in.cur.ns})
 }
 
 func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
@@ -308,4 +332,14 @@ func registerCoro(in *Interp) {
 	in.Register("tcl::unsupported::coroinject", cmdCoroinject)
 	in.Register("tcl::unsupported::coroprobe", cmdCoroprobe)
 	in.Register("tcl::unsupported::corotype", cmdCorotype)
+}
+
+// nonNRE runs f the way Tcl runs a callback from a command that is not
+// non-recursive: a coroutine cannot yield inside it.
+func (in *Interp) nonNRE(f func() (string, error)) (string, error) {
+	if co := in.curCoro; co != nil {
+		co.cstack++
+		defer func() { co.cstack-- }()
+	}
+	return f()
 }

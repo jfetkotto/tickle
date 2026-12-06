@@ -78,7 +78,7 @@ func (in *Interp) callTrace(t *varTrace, name, idx string, elem bool, op string)
 		return nil
 	}
 	// The command is a script to which the three arguments are appended.
-	_, err := in.Eval(t.cmd + " " + JoinList([]string{name, idx, op}))
+	_, err := in.nonNRE(func() (string, error) { return in.Eval(t.cmd + " " + JoinList([]string{name, idx, op})) })
 	return err
 }
 

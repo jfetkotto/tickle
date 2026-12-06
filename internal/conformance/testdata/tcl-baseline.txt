@@ -7,7 +7,7 @@ append.test 49
 apply.test 40
 cmdIL.test 161
 concat.test 9
-coroutine.test 67
+coroutine.test 74
 dict.test 369
 error.test 318
 eval.test 12

@@ -628,7 +628,7 @@ func cmdLsort(in *Interp, c *Call) (string, error) {
 				return 0
 			}
 			args := append(append([]string(nil), command...), a.key, b.key)
-			r, err := in.Call(args...)
+			r, err := in.nonNRE(func() (string, error) { return in.Call(args...) })
 			if err != nil {
 				sortErr = addContext(err, "-compare command")
 				return 0

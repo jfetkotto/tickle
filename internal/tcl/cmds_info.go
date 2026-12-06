@@ -268,6 +268,9 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		if in.curCoro == nil {
 			return "", nil
 		}
+		if cur, ok := in.cmds[in.curCoro.key]; !ok || cur.coro != in.curCoro {
+			return "", nil
+		}
 		return "::" + in.curCoro.key, nil
 	case "class", "object":
 		if len(a) >= 0 {
