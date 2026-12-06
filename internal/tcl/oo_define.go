@@ -59,8 +59,7 @@ func (in *Interp) ooDefineRun(d *ooDef, run func() (string, error)) (string, err
 	if d.ns == nil {
 		d.ns = in.cur.ns
 	}
-	_ = ns
-	f := &frame{vars: map[string]*variable{}, level: in.cur.level + 1, caller: in.cur, ns: d.ns, def: d}
+	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true, def: d}
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
