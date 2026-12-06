@@ -1014,7 +1014,19 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 		nc.Args = words
 		r, err := in.invoke(&nc)
 		if e, ok := err.(*Exception); ok && e.Code == CodeError && e.ErrorCode == "TCL WRONGARGS" {
-			rewriteWrongArgs(e, words, len(prefix)+len(d.params), JoinList(append(append([]string(nil), args[:subIdx]...), fullSub)))
+			typed := append(append([]string(nil), args[:subIdx]...), fullSub)
+			// A parameter that the inner ensemble matched by prefix shows in
+			// its full form.
+			const lead = "wrong # args: should be \""
+			if toks, err := SplitList(strings.TrimSuffix(strings.TrimPrefix(e.Value, lead), "\"")); err == nil || len(toks) > 0 {
+				for j := range d.params {
+					wi := len(prefix) + j
+					if wi < len(words) && wi < len(toks) && toks[wi] != words[wi] && strings.HasPrefix(toks[wi], words[wi]) {
+						typed[1+j] = toks[wi]
+					}
+				}
+			}
+			rewriteWrongArgs(e, words, len(prefix)+len(d.params), JoinList(typed))
 			_ = orig
 		}
 		return r, err
@@ -1039,8 +1051,8 @@ func rewriteWrongArgs(e *Exception, words []string, inserted int, repl string) {
 		rest := e.Value[len(lead)+len(from):]
 		if rest == "" || rest[0] == ' ' || rest[0] == '"' {
 			e.Value = lead + repl + rest
+			return
 		}
-		return
 	}
 	if inserted >= 2 && strings.HasPrefix(e.Value, lead+JoinList(words[:1])+" ") {
 		rest := e.Value[len(lead)+len(JoinList(words[:1])):]
