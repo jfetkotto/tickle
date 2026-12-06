@@ -40,7 +40,7 @@ set.test 63
 split.test 18
 string.test 684
 subst.test 27
-switch.test 79
+switch.test 142
 uplevel.test 46
 upvar.test 38
 var.test 160

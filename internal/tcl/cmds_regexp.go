@@ -1,6 +1,8 @@
 package tcl
 
 import (
+	"fmt"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -391,59 +393,117 @@ func expandSub(spec, s string, m []int) string {
 	return sb.String()
 }
 
+var switchOpts = []string{"-exact", "-glob", "-indexvar", "-integer", "-matchvar", "-nocase", "-regexp", "--"}
+
+func switchErr(msg string, code ...string) error {
+	e := errorf("%s", msg)
+	e.ErrorCode = "TCL OPERATION SWITCH " + strings.Join(code, " ")
+	return e
+}
+
 func cmdSwitch(in *Interp, c *Call) (string, error) {
-	args := c.Args[1:]
-	mode := "exact"
+	n := len(c.Args)
+	mode := "-exact"
+	found := false
 	nocase := false
 	matchVar, indexVar := "", ""
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		sw := args[0]
-		args = args[1:]
-		if sw == "--" {
+	hasMatch, hasIndex := false, false
+	i := 1
+	for ; i < n-2; i++ {
+		if !strings.HasPrefix(c.Args[i], "-") {
 			break
 		}
-		switch sw {
-		case "-exact", "-glob", "-regexp":
-			mode = sw[1:]
+		opt, err := matchWord(c.Args[i], switchOpts, "option", true)
+		if err != nil {
+			return "", err
+		}
+		done := false
+		switch opt {
+		case "--":
+			i++
+			done = true
 		case "-nocase":
 			nocase = true
-		case "-matchvar":
-			if len(args) < 1 {
-				return "", errorf("missing variable name argument to -matchvar option")
-			}
-			matchVar, args = args[0], args[1:]
 		case "-indexvar":
-			if len(args) < 1 {
-				return "", errorf("missing variable name argument to -indexvar option")
+			i++
+			if i >= n-2 {
+				return "", switchErr("missing variable name argument to -indexvar option", "NOVAR")
 			}
-			indexVar, args = args[0], args[1:]
+			indexVar, hasIndex = c.Args[i], true
+		case "-matchvar":
+			i++
+			if i+2 >= n {
+				return "", switchErr("missing variable name argument to -matchvar option", "NOVAR")
+			}
+			matchVar, hasMatch = c.Args[i], true
 		default:
-			return "", errorf("bad option %q: must be -exact, -glob, -indexvar, -matchvar, -nocase, -regexp, or --", sw)
+			if found {
+				return "", switchErr(fmt.Sprintf("bad option %q: %s option already found", c.Args[i], mode), "DOUBLEOPT")
+			}
+			found, mode = true, opt
+		}
+		if done {
+			break
 		}
 	}
-	if len(args) < 1 {
+	if n < i+2 {
 		return "", wrongArgs("switch ?-option ...? string ?pattern body ...? ?default body?")
 	}
-	subject := args[0]
-	rest := args[1:]
-	bodyBase := len(c.Args) - len(rest) // index in c.Args of rest[0]
+	if mode == "-integer" && nocase {
+		return "", switchErr("-nocase option cannot be used with -integer option", "MODERESTRICTION")
+	}
+	if hasIndex && mode != "-regexp" {
+		return "", switchErr("-indexvar option requires -regexp option", "MODERESTRICTION")
+	}
+	if hasMatch && mode != "-regexp" {
+		return "", switchErr("-matchvar option requires -regexp option", "MODERESTRICTION")
+	}
+	subject := c.Args[i]
+	rest := c.Args[i+1:]
+	bodyBase := i + 1 // index in c.Args of rest[0]
 	var armWords []*parse.Word
+	split := false
 	if len(rest) == 1 {
 		l, err := SplitList(rest[0])
 		if err != nil {
 			return "", err
 		}
-		rest, bodyBase = l, -1
+		if len(l) < 1 {
+			return "", wrongArgs("switch ?-option ...? string {?pattern body ...? ?default body?}")
+		}
+		rest, bodyBase, split = l, -1, true
 		// A literal list is also a script of one command, whose words are
 		// the arms, so their positions are known.
-		if w := c.Word(len(c.Args) - 1); w != nil && w.Kind == parse.Braced {
-			if ls, ds := parse.ParseAtConts(in.file, c.Args[len(c.Args)-1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ds) == 0 && len(ls.Commands) == 1 && len(ls.Commands[0].Words) == len(l) {
+		if w := c.Word(n - 1); w != nil && w.Kind == parse.Braced {
+			if ls, ds := parse.ParseAtConts(in.file, c.Args[n-1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ds) == 0 && len(ls.Commands) == 1 && len(ls.Commands[0].Words) == len(l) {
 				armWords = ls.Commands[0].Words
 			}
 		}
 	}
-	if len(rest) == 0 || len(rest)%2 != 0 {
-		return "", wrongArgs("switch ?-option ...? string {pattern body ?pattern body ...?}")
+	if len(rest)%2 != 0 {
+		msg := "extra switch pattern with no body"
+		code := []string{"BADARM"}
+		if split {
+			for k := 0; k < len(rest); k += 2 {
+				if strings.HasPrefix(rest[k], "#") {
+					msg += ", this may be due to a comment incorrectly placed outside of a switch body - see the \"switch\" documentation"
+					code = append(code, "COMMENT?")
+					break
+				}
+			}
+		}
+		return "", switchErr(msg, code...)
+	}
+	if rest[len(rest)-1] == "-" {
+		return "", switchErr(fmt.Sprintf("no body specified for pattern %q", rest[len(rest)-2]), "BADARM", "FALLTHROUGH")
+	}
+	var subjInt *big.Int
+	if mode == "-integer" {
+		v, ok := parseNumber(subject)
+		if !ok || !v.isInt() {
+			return "", expectedInt(subject)
+		}
+		subjInt = v.big()
 	}
 	for i := 0; i < len(rest); i += 2 {
 		pat := rest[i]
@@ -453,14 +513,30 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 		switch {
 		case last && pat == "default":
 			matched = true
-		case mode == "exact":
+			if hasIndex {
+				if err := in.SetVar(indexVar, ""); err != nil {
+					return "", err
+				}
+			}
+			if hasMatch {
+				if err := in.SetVar(matchVar, ""); err != nil {
+					return "", err
+				}
+			}
+		case mode == "-exact":
 			if nocase {
 				matched = strings.EqualFold(subject, pat)
 			} else {
 				matched = subject == pat
 			}
-		case mode == "glob":
+		case mode == "-glob":
 			matched = globMatch(pat, subject, nocase)
+		case mode == "-integer":
+			v, ok := parseNumber(pat)
+			if !ok || !v.isInt() {
+				return "", expectedInt(pat)
+			}
+			matched = v.big().Cmp(subjInt) == 0
 		default:
 			re, err := compileFlags(pat, reFlags{nocase: nocase})
 			if err != nil {
@@ -472,26 +548,34 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 		if !matched {
 			continue
 		}
-		if m != nil && (matchVar != "" || indexVar != "") {
+		if m != nil && (hasMatch || hasIndex) {
 			var vals, idx []string
 			for g := 0; 2*g < len(m); g++ {
-				if m[2*g] < 0 {
+				end := -1
+				if m[2*g] >= 0 {
+					end = runeIndex(subject, m[2*g+1])
+				}
+				if end <= 0 {
 					vals = append(vals, "")
 					idx = append(idx, "-1 -1")
 					continue
 				}
 				vals = append(vals, subject[m[2*g]:m[2*g+1]])
-				idx = append(idx, strconv.Itoa(runeIndex(subject, m[2*g]))+" "+strconv.Itoa(runeIndex(subject, m[2*g+1])-1))
+				idx = append(idx, strconv.Itoa(runeIndex(subject, m[2*g]))+" "+strconv.Itoa(end-1))
 			}
-			if matchVar != "" {
-				_ = in.SetVar(matchVar, JoinList(vals))
-			}
-			if indexVar != "" {
+			if hasIndex {
 				var il []string
 				for _, x := range idx {
 					il = append(il, "{"+x+"}")
 				}
-				_ = in.SetVar(indexVar, strings.Join(il, " "))
+				if err := in.SetVar(indexVar, strings.Join(il, " ")); err != nil {
+					return "", err
+				}
+			}
+			if hasMatch {
+				if err := in.SetVar(matchVar, JoinList(vals)); err != nil {
+					return "", err
+				}
 			}
 		}
 		j := i + 1
