@@ -20,7 +20,12 @@ func (in *Interp) ooDefine(d *ooDef, script string) error {
 
 // ooDefineScript runs a definition script, adding its context to an error.
 func (in *Interp) ooDefineScript(d *ooDef, script string) (string, error) {
-	r, err := in.ooDefineRun(d, func() (string, error) { return in.Eval(script) })
+	return in.ooDefineScriptWith(d, func() (string, error) { return in.Eval(script) })
+}
+
+// ooDefineScriptWith is ooDefineScript for a script that run evaluates.
+func (in *Interp) ooDefineScriptWith(d *ooDef, run func() (string, error)) (string, error) {
+	r, err := in.ooDefineRun(d, run)
 	if e, ok := err.(*Exception); ok && e.Code == CodeError {
 		name := d.obj.name
 		if len(name) > 30 {
@@ -108,7 +113,7 @@ func (in *Interp) ooDefineEntry(obj bool, c *Call) (string, error) {
 		d.cls = o.cls
 	}
 	if len(c.Args) == 3 {
-		return in.ooDefineScript(d, c.Args[2])
+		return in.ooDefineScriptWith(d, func() (string, error) { return in.evalBody(c, 2) })
 	}
 	return in.ooDefineDirect(d, c)
 }
