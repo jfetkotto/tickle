@@ -298,6 +298,7 @@ func New(opts Options) *Interp {
 	_ = in.SetVar("tcl_interactive", "0")
 	_ = in.SetVar("tcl_pkgPath", "")
 	_ = in.SetVar("auto_path", "/usr/share/tcl")
+	registerLib(in)
 	in.lookup("env", true).isArray = true
 	in.lookup("env", true).arr = map[string]string{}
 	_ = in.SetVar("tcl_version", "8.6")

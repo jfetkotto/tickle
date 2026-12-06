@@ -1,15 +1,11 @@
 # Minimum number of passing tests per Tcl test file (internal/conformance, TestTclSuite).
 # A file's count only goes up. Raise it when a fix lands; never lower it to hide a regression.
-# The tests are Tcl 8.6's (core-8-6-branch). Known failures, each a gap rather than a skip:
-#   coroutine-7.14, info-11.1, mathop-20.6, namespace-old-6.15, namespace-14.12,
-#   namespace-51.13, namespace-56.6, oo-19.5.1, oo-34.4, oo-34.5, oo-34.8,
-#   string-4.17, string-4.20
-# rename.test stops at rename-5.1 because it needs the real "unknown" procedure.
+# The tests are Tcl 8.6's (core-8-6-branch). Every test that is not skipped passes.
 append.test 45
 apply.test 40
 cmdIL.test 140
 concat.test 9
-coroutine.test 57
+coroutine.test 58
 dict.test 340
 error.test 309
 eval.test 12
@@ -21,7 +17,7 @@ format.test 238
 if.test 73
 incr-old.test 14
 incr.test 66
-info.test 249
+info.test 250
 join.test 10
 lindex.test 46
 linsert.test 28
@@ -33,22 +29,22 @@ lrepeat.test 12
 lreplace.test 1787
 lsearch.test 118
 lset.test 0
-mathop.test 348
-namespace-old.test 125
-namespace.test 311
-oo.test 285
+mathop.test 349
+namespace-old.test 126
+namespace.test 314
+oo.test 289
 ooNext2.test 57
 parse.test 90
 proc-old.test 70
 proc.test 29
 regexp.test 253
 regexpComp.test 188
-rename.test 9
+rename.test 11
 scan.test 181
 set-old.test 153
 set.test 63
 split.test 17
-string.test 616
+string.test 618
 subst.test 59
 switch.test 113
 tailcall.test 29

@@ -11,7 +11,7 @@ import (
 func registerMisc(in *Interp) {
 	for name, fn := range map[string]CmdFunc{
 		"format": cmdFormat, "scan": cmdScan, "subst": cmdSubst, "try": cmdTry,
-		"throw": cmdThrow, "apply": cmdApply, "interp": cmdInterp, "unknown": cmdUnknown, "file": cmdFile, "binary": cmdBinary,
+		"throw": cmdThrow, "apply": cmdApply, "interp": cmdInterp, "file": cmdFile, "binary": cmdBinary,
 		"tcl::build-info": func(in *Interp, c *Call) (string, error) {
 			if len(c.Args) > 1 {
 				return "0", nil
@@ -628,27 +628,4 @@ func pathClean(p string) string {
 		return "."
 	}
 	return r
-}
-
-// cmdUnknown is the default unknown handler: it defines a command listed in
-// auto_index by running its script, and otherwise reports the command as
-// invalid.
-func cmdUnknown(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 2 {
-		return "", wrongArgs("unknown cmdName ?arg ...?")
-	}
-	name := c.Args[1]
-	if v := in.lookupGlobalVar("auto_index"); v != nil && v.isArray {
-		if script, ok := v.arr[name]; ok {
-			if _, err := in.Eval(script); err != nil {
-				return "", err
-			}
-			if _, _, ok := in.findCmd(name); ok {
-				return in.Call(c.Args[1:]...)
-			}
-		}
-	}
-	e := errorf("invalid command name %q", name)
-	e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
-	return "", e
 }
