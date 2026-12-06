@@ -30,7 +30,7 @@ lreplace.test 3579
 lsearch.test 163
 lset.test 3
 namespace.test 283
-parse.test 74
+parse.test 87
 proc-old.test 69
 proc.test 27
 regexp.test 217
@@ -39,7 +39,7 @@ set-old.test 144
 set.test 63
 split.test 18
 string.test 684
-subst.test 28
+subst.test 67
 switch.test 142
 uplevel.test 47
 upvar.test 43

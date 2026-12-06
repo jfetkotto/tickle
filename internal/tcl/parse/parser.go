@@ -447,12 +447,13 @@ func (p *parser) substitute(b *partBuilder) {
 		start := p.pos
 		p.pos++
 		sub := p.script(true)
+		bodyEnd := p.pos
 		if p.eof() {
 			p.errorf(start, start+1, "missing close-bracket")
 		} else {
 			p.pos++ // the ]
 		}
-		b.add(&CommandSub{Script: sub, Pos: p.position(start, p.pos)})
+		b.add(&CommandSub{Script: sub, Pos: p.position(start, p.pos), Src: p.src[start+1 : bodyEnd], BodyPos: p.position(start+1, start+1)})
 	case '\\':
 		at := p.pos
 		b.addText(p.backslash(), at)
@@ -698,12 +699,13 @@ func ParseSubstAt(file, text string, start, line, character int, conts []int) (p
 	case text[start] == '[':
 		p.pos++
 		sub := p.script(true)
+		bodyEnd := p.pos
 		if p.eof() {
 			p.errorf(start, start+1, "missing close-bracket")
 		} else {
 			p.pos++
 		}
-		return &CommandSub{Script: sub, Pos: p.position(start, p.pos)}, p.pos, p.diags
+		return &CommandSub{Script: sub, Pos: p.position(start, p.pos), Src: p.src[start+1 : bodyEnd], BodyPos: p.position(start+1, start+1)}, p.pos, p.diags
 	case text[start] == '"':
 		w := &Word{}
 		p.quoted(w, false)

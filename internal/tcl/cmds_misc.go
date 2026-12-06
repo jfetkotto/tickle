@@ -37,36 +37,156 @@ func cmdFormat(in *Interp, c *Call) (string, error) {
 
 // ---- subst ----
 
+var substOpts = []string{"-backslashes", "-commands", "-variables", "-nobackslashes", "-nocommands", "-novariables"}
+
 func cmdSubst(in *Interp, c *Call) (string, error) {
-	args := c.Args[1:]
-	var opt parse.SubstOptions
-	for len(args) > 1 && strings.HasPrefix(args[0], "-") {
-		switch args[0] {
-		case "-nobackslashes":
-			opt.NoBackslashes = true
-		case "-nocommands":
-			opt.NoCommands = true
-		case "-novariables":
-			opt.NoVariables = true
-		default:
-			return "", errorf("bad option %q: must be -nobackslashes, -nocommands, or -novariables", args[0])
+	if len(c.Args) < 2 {
+		return "", wrongArgsRaw(`wrong # args: should be "subst ?-backslashes? ?-commands? ?-variables? string" or "subst ?-nobackslashes? ?-nocommands? ?-novariables? string"`)
+	}
+	pos, neg := 0, 0
+	for _, a := range c.Args[1 : len(c.Args)-1] {
+		var hits []string
+		for _, o := range substOpts {
+			if o == a {
+				hits = []string{o}
+				break
+			}
+			if a != "" && strings.HasPrefix(o, a) {
+				hits = append(hits, o)
+			}
 		}
-		args = args[1:]
+		if len(hits) != 1 {
+			word := "bad"
+			if len(hits) > 1 {
+				word = "ambiguous"
+			}
+			e := errorf("%s option %q: must be -backslashes, -commands, -variables, -nobackslashes, -nocommands, or -novariables", word, a)
+			e.ErrorCode = "TCL LOOKUP INDEX option"
+			return "", e
+		}
+		switch hits[0] {
+		case "-backslashes":
+			pos |= 1
+		case "-commands":
+			pos |= 2
+		case "-variables":
+			pos |= 4
+		case "-nobackslashes":
+			neg |= 1
+		case "-nocommands":
+			neg |= 2
+		case "-novariables":
+			neg |= 4
+		}
 	}
-	if len(args) != 1 {
-		return "", wrongArgs("subst ?-nobackslashes? ?-nocommands? ?-novariables? string")
+	if pos != 0 && neg != 0 {
+		return "", errorf("cannot combine positive and negative options")
 	}
+	flags := 7
+	if pos != 0 {
+		flags = pos
+	} else {
+		flags &^= neg
+	}
+	opt := parse.SubstOptions{NoBackslashes: flags&1 == 0, NoCommands: flags&2 == 0, NoVariables: flags&4 == 0}
+	text := c.Args[len(c.Args)-1]
 	var parts []parse.Part
 	var ds []diag.Diagnostic
 	if w := c.Word(len(c.Args) - 1); w != nil && w.Kind == parse.Braced {
-		parts, ds = parse.ParseTemplateAt(in.file, args[0], opt, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+		parts, ds = parse.ParseTemplateAt(in.file, text, opt, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
 	} else {
-		parts, ds = parse.ParseTemplate(in.file, args[0], opt)
+		parts, ds = parse.ParseTemplate(in.file, text, opt)
 	}
+	// A bracketed script that is not closed still runs the commands before
+	// the break, as Tcl substitutes each part as it parses it.
+	var lateErr error
 	if len(ds) > 0 {
-		return "", in.syntaxError(ds[0])
+		last, _ := parts[len(parts)-1].(*parse.CommandSub)
+		if len(parts) == 0 || last == nil || ds[0].Message != "missing close-bracket" {
+			return "", in.syntaxError(ds[0])
+		}
+		lateErr = in.syntaxError(ds[0])
 	}
-	return in.evalParts(parts)
+	var sb strings.Builder
+	for i, p := range parts {
+		cs, ok := p.(*parse.CommandSub)
+		if !ok {
+			s, err := in.evalPart(p)
+			if ex, isEx := err.(*Exception); isEx {
+				switch ex.Code {
+				case CodeBreak:
+					return sb.String(), nil
+				case CodeContinue:
+					continue
+				case CodeReturn:
+					s, err = ex.Value, nil
+				}
+			}
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(s)
+			continue
+		}
+		s, stop, err := in.substCommand(cs, lateErr != nil && i == len(parts)-1)
+		if err != nil {
+			return "", err
+		}
+		if stop {
+			return sb.String(), nil
+		}
+		sb.WriteString(s)
+		if i == len(parts)-1 && lateErr != nil {
+			return "", lateErr
+		}
+	}
+	return sb.String(), nil
+}
+
+// substCommand runs the commands of one [..] in subst. Commands from one
+// that did not parse are not run. stop reports a break.
+func (in *Interp) substCommand(cs *parse.CommandSub, incomplete bool) (res string, stop bool, err error) {
+	cmds := cs.Script.Commands
+	var synErr error
+	if cs.Src != "" {
+		s, ds := parse.ParseAt(in.file, cs.Src, cs.BodyPos.Line, cs.BodyPos.Character)
+		if len(ds) > 0 {
+			idx := 0
+			for k, c := range s.Commands {
+				if c.Pos.Line < ds[0].Range.Line || (c.Pos.Line == ds[0].Range.Line && c.Pos.Character <= ds[0].Range.Character) {
+					idx = k
+				}
+			}
+			if idx > len(cmds) {
+				idx = len(cmds)
+			}
+			cmds = cmds[:idx]
+			synErr = in.syntaxError(ds[0])
+		} else if incomplete && len(cmds) > 0 {
+			t := strings.TrimRight(cs.Src, " \t")
+			if !strings.HasSuffix(t, ";") && !strings.HasSuffix(t, "\n") {
+				cmds = cmds[:len(cmds)-1]
+			}
+		}
+	}
+	for _, cmd := range cmds {
+		r, e := in.evalCommand(cmd)
+		if e != nil {
+			if ex, ok := e.(*Exception); ok {
+				switch ex.Code {
+				case CodeBreak:
+					return res, true, nil
+				case CodeContinue:
+					return "", false, synErr
+				case CodeReturn:
+					return ex.Value, false, synErr
+				}
+			}
+			return "", false, e
+		}
+		res = r
+	}
+	return res, false, synErr
 }
 
 // ---- try / throw ----

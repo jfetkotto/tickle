@@ -16,6 +16,12 @@ func wrongArgs(usage string) error {
 	return e
 }
 
+func wrongArgsRaw(msg string) error {
+	e := errorf("%s", msg)
+	e.ErrorCode = "TCL WRONGARGS"
+	return e
+}
+
 func checkArgs(c *Call, min, max int, usage string) error {
 	n := len(c.Args) - 1
 	if n < min || (max >= 0 && n > max) {

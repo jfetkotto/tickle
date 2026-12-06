@@ -7,6 +7,8 @@
 #              string rep). Every value here is a string.
 #   bytecode   Checks compiled bytecode (disassembly), which this tree-walking
 #              interpreter does not have.
+#   sandbox    Needs a facility the sandbox forbids (exec, files outside the
+#              in-memory store, sockets).
 lrange-4.1 valuerep
 lrange-4.2 valuerep
 lrange-4.3 valuerep
@@ -16,3 +18,6 @@ expr-52.1 valuerep
 format-20.1 valuerep
 uplevel-8.0 valuerep
 namespace-55.2 bytecode
+subst-5.8 sandbox
+subst-5.9 sandbox
+subst-5.10 sandbox

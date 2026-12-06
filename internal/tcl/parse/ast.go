@@ -114,6 +114,9 @@ type VarRef struct {
 type CommandSub struct {
 	Script *Script
 	Pos    diag.Position
+	// Src is the text between the brackets and BodyPos where it starts.
+	Src     string
+	BodyPos diag.Position
 }
 
 // QuotedString is a "quoted string" part returned by ParseSubst. In a script a
