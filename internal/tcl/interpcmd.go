@@ -274,7 +274,7 @@ func (in *Interp) newChild(name string, safe bool) *Interp {
 	in.cs().children[name] = ch
 	key, _ := in.defineKey("::" + strings.TrimPrefix(name, "::"))
 	ch.cs().cmdKey = key
-	in.cmds[key] = &command{name: name, onDelete: func() {
+	in.cmds[key] = &command{name: name, ooKind: "interp", onDelete: func() {
 		if !ch.cs().dead {
 			ch.cs().cmdKey = ""
 			ch.kill()

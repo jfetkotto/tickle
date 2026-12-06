@@ -17,7 +17,7 @@ foreach.test 43
 format.test 251
 if.test 73
 incr.test 69
-info.test 264
+info.test 268
 join.test 10
 lindex.test 47
 linsert.test 28

@@ -25,6 +25,9 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		}
 		return "", err
 	}
+	if sub == "cmdtype" && in.cs().safe {
+		return "", errorf("not allowed to invoke subcommand cmdtype of info")
+	}
 	a := c.Args[2:]
 	args := func(min, max int, usage string) error {
 		if len(a) < min || len(a) > max {
