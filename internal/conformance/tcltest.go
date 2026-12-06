@@ -28,6 +28,7 @@ type shim struct {
 	in          *tcl.Interp
 	res         *Result
 	constraints map[string]bool
+	skips       map[string]string
 	custom      map[string]string
 }
 
@@ -188,6 +189,10 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		}
 		t.hasResult = true
 	}
+	if s.skipped(t.name) {
+		s.res.Skipped++
+		return "", nil
+	}
 	if !s.constraintsMet(t.constraints) {
 		s.res.Skipped++
 		return "", nil
@@ -292,4 +297,39 @@ func (d dirResolver) ReadFile(path, from string) (string, string, error) {
 	p := filepath.Join(d.dir, filepath.Base(path))
 	b, err := os.ReadFile(p)
 	return string(b), p, err
+}
+
+// skipped reports whether the test is listed in testdata/tcl-skips.txt.
+func (s *shim) skipped(name string) bool {
+	if s.skips == nil {
+		s.skips = loadSkips()
+	}
+	for n := name; n != ""; {
+		if _, ok := s.skips[n]; ok {
+			return true
+		}
+		i := strings.LastIndexByte(n, '.')
+		if i < 0 {
+			break
+		}
+		n = n[:i]
+	}
+	return false
+}
+
+func loadSkips() map[string]string {
+	out := map[string]string{}
+	data, err := os.ReadFile("testdata/tcl-skips.txt")
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if i := strings.Index(line, "#"); i >= 0 {
+			line = line[:i]
+		}
+		if f := strings.Fields(line); len(f) == 2 {
+			out[f[0]] = f[1]
+		}
+	}
+	return out
 }

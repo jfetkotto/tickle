@@ -1,0 +1,18 @@
+# Tests that cannot apply to this interpreter, one per line: the test name (a
+# test with suffixes such as .0 or .1 is covered by its base name) then the
+# constraint that excludes it. Skipped tests are counted as skipped, not failed.
+#
+# Constraints:
+#   valuerep   Checks the internal representation of a value (type, refcount,
+#              string rep). Every value here is a string.
+#   bytecode   Checks compiled bytecode (disassembly), which this tree-walking
+#              interpreter does not have.
+lrange-4.1 valuerep
+lrange-4.2 valuerep
+lrange-4.3 valuerep
+lrange-4.4 valuerep
+string-4.16 valuerep
+expr-52.1 valuerep
+format-20.1 valuerep
+uplevel-8.0 valuerep
+namespace-55.2 bytecode
