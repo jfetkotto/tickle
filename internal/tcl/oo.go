@@ -809,6 +809,12 @@ func (in *Interp) registerOOBuiltins() {
 			return "", wrongArgs(cc.disp() + " varname varName")
 		}
 		key := privVarKey(in.curOOCall(), args[0])
+		if v := cc.obj.ns.vars[key]; v != nil && v.linkArr != nil {
+			// A variable linked to an array element names that element.
+			if q := in.qualifiedVarName(v.linkArr, in.globalNS); q != "" {
+				return q + "(" + v.linkKey + ")", nil
+			}
+		}
 		if cc.obj.ns.vars[key] == nil && !strings.Contains(args[0], "(") {
 			cc.obj.ns.vars[key] = &variable{}
 		}
@@ -1046,4 +1052,23 @@ func (in *Interp) rewriteForwardArgs(ex *Exception, cc *ooCall, fwd []string) er
 	n := *ex
 	n.Value = pre + strings.Join(out, " ") + `"`
 	return &n
+}
+
+// qualifiedVarName finds the fully qualified name of the variable v among
+// the variables of ns and its descendants.
+func (in *Interp) qualifiedVarName(v *variable, ns *namespace) string {
+	for n, x := range ns.vars {
+		if x == v {
+			if ns.parent == nil {
+				return "::" + n
+			}
+			return ns.name + "::" + n
+		}
+	}
+	for _, ch := range ns.children {
+		if q := in.qualifiedVarName(v, ch); q != "" {
+			return q
+		}
+	}
+	return ""
 }

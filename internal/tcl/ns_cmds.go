@@ -324,6 +324,10 @@ func cmdNamespace(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		for i := 1; i+1 < len(a); i += 2 {
+			if nm, idx, isElem := splitVarName(a[i]); isElem {
+				in.cur.vars[a[i+1]] = &variable{linkArr: ns.lookupOrCreate(nm), linkKey: idx}
+				continue
+			}
 			v := ns.lookupOrCreate(a[i])
 			in.cur.vars[a[i+1]] = v
 		}
