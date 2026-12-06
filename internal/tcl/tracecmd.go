@@ -79,7 +79,13 @@ func (in *Interp) fireCommandTraces(cmd *command, old, newName, op string) {
 			continue
 		}
 		t.active = true
-		_, _ = in.Eval(t.cmd + " " + JoinList([]string{old, newName, op}))
+		q := func(n string) string {
+			if n != "" && !strings.HasPrefix(n, "::") {
+				return "::" + n
+			}
+			return n
+		}
+		_, _ = in.Eval(t.cmd + " " + JoinList([]string{q(old), q(newName), op}))
 		t.active = false
 	}
 }

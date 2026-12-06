@@ -864,11 +864,10 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 		if cmd.onDelete != nil {
 			cmd.onDelete()
 		}
-		if cur, ok := in.cmds[old]; ok && cur == cmd {
-			delete(in.cmds, old)
-		}
+		in.removeCmdKeys(cmd)
 	} else {
-		delete(in.cmds, old)
+		in.removeCmdKeys(cmd)
+		in.cmds[old] = cmd
 		nw, nns := in.defineKey(c.Args[2])
 		if cmd.proc != nil && cmd.proc.ns != nns {
 			p := *cmd.proc
@@ -880,6 +879,9 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 			cmd.ooObj.name, cmd.ooObj.key = "::"+nw, nw
 		}
 		in.fireCommandTraces(cmd, old, nw, "rename")
+		if in.cmds[old] == cmd && in.cmds[nw] == cmd {
+			delete(in.cmds, old)
+		}
 		if cmd.ensemble != nil {
 			cmd.ensemble.key = nw
 		}
@@ -1005,4 +1007,13 @@ func parseParams(plist []string) ([]param, error) {
 		out = append(out, pr)
 	}
 	return out, nil
+}
+
+// removeCmdKeys removes every name that refers to cmd.
+func (in *Interp) removeCmdKeys(cmd *command) {
+	for k, v := range in.cmds {
+		if v == cmd {
+			delete(in.cmds, k)
+		}
+	}
 }
