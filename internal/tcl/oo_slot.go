@@ -119,6 +119,9 @@ func (in *Interp) registerOOSlots() {
 				if m.obj != nil && m.obj == in.oo.object.obj {
 					continue
 				}
+				if d.cls == m {
+					return ooErr("TCL OO MIXINSELF", "may not mix a class into itself")
+				}
 				if d.cls != nil {
 					for _, x := range expandClass(m) {
 						if x == d.cls {

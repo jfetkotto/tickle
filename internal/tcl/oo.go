@@ -714,6 +714,17 @@ func (in *Interp) registerOO() {
 	in.Register("oo::copy", cmdOOCopy)
 	st.class.defClass = st.defNS
 	st.object.defInst = st.objNS
+	st.class.ctor = &ooMethod{name: "<constructor>", owner: st.class, kind: "constructor", public: true, builtin: func(in *Interp, cc *ooCall, args []string) (string, error) {
+		if len(args) > 1 {
+			return "", wrongArgs(cc.label + " ?definitionScript?")
+		}
+		if len(args) == 1 {
+			if err := in.ooDefine(&ooDef{obj: cc.obj, cls: cc.obj.cls}, args[0]); err != nil {
+				return "", err
+			}
+		}
+		return "", nil
+	}}
 	in.registerOOSlots()
 	in.Register("oo::DelegateName", func(in *Interp, c *Call) (string, error) {
 		return c.Args[1] + ":: oo ::delegate", nil
@@ -909,23 +920,13 @@ func (in *Interp) ooCreateClass(meta *ooClass, name, nsName string, args []strin
 			chain = append(chain, c.ctor)
 		}
 	}
-	if len(chain) > 0 {
-		cc := &ooCall{obj: o, chain: chain, name: "<constructor>", label: meta.obj.name + " create " + name}
-		if _, err := in.ooRun(cc, args); err != nil {
-			_ = in.ooDestroy(o, false)
-			return "", err
-		}
-		return o.name, nil
+	if len(chain) == 0 {
+		chain = []*ooMethod{in.oo.class.ctor}
 	}
-	if len(args) > 1 {
+	cc := &ooCall{obj: o, chain: chain, name: "<constructor>", label: meta.obj.name + " create " + name}
+	if _, err := in.ooRun(cc, args); err != nil {
 		_ = in.ooDestroy(o, false)
-		return "", wrongArgs(meta.obj.name + " create " + name + " ?definitionScript?")
-	}
-	if len(args) == 1 {
-		if err := in.ooDefine(&ooDef{obj: o, cls: o.cls}, args[0]); err != nil {
-			_ = in.ooDestroy(o, false)
-			return "", err
-		}
+		return "", err
 	}
 	return o.name, nil
 }
