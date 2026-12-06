@@ -956,6 +956,7 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 						}
 						ne := errorf("unknown subcommand handler returned bad code: %s", name)
 						ne.ErrorCode = "TCL ENSEMBLE UNKNOWN_RESULT"
+						ne.addInfo("\n    result of ensemble unknown subcommand handler: " + JoinList(words))
 						return "", ne
 					}
 					if e, ok := err.(*Exception); ok && e.Code == CodeError {
@@ -965,7 +966,9 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 				}
 				l, err := SplitList(r)
 				if err != nil {
-					addContext(err, "ensemble unknown subcommand handler")
+					if e, ok := err.(*Exception); ok {
+						e.addInfo("\n    while parsing result of ensemble unknown subcommand handler")
+					}
 					return "", err
 				}
 				if len(l) > 0 {
