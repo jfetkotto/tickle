@@ -34,7 +34,7 @@ parse.test 74
 proc-old.test 69
 proc.test 27
 regexp.test 217
-scan.test 126
+scan.test 184
 set-old.test 144
 set.test 63
 split.test 18
