@@ -343,7 +343,14 @@ func (in *Interp) infoCommands(a []string, procsOnly bool) string {
 	seen := map[string]bool{}
 	var out []string
 	add := func(n *namespace, honourProcs bool) {
-		for name, cmd := range in.commandsIn(n) {
+		cm := in.commandsIn(n)
+		names := make([]string, 0, len(cm))
+		for name := range cm {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			cmd := cm[name]
 			if !globMatch(simple, name, false) || seen[name] {
 				continue
 			}
@@ -369,7 +376,6 @@ func (in *Interp) infoCommands(a []string, procsOnly bool) string {
 			add(in.globalNS, false)
 		}
 	}
-	sort.Strings(out)
 	return JoinList(out)
 }
 

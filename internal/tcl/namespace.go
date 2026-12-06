@@ -146,16 +146,26 @@ func (in *Interp) findCmd(name string) (*command, string, bool) {
 			return c, p + name, true
 		}
 	}
-	if c, ok := in.cmds[name]; ok {
-		return c, name, true
-	}
-	// Namespaces on the current namespace's path are searched last.
+	// Then the namespaces on the path, then the global namespace.
 	for _, pn := range in.cur.ns.path {
 		if pn.dead {
 			continue
 		}
 		if c, ok := in.cmds[pn.prefix()+name]; ok {
 			return c, pn.prefix() + name, true
+		}
+	}
+	if c, ok := in.cmds[name]; ok {
+		return c, name, true
+	}
+	// A qualified name is also tried relative to the path namespaces.
+	if _, _, q := splitQualified(name); q {
+		for _, pn := range in.cur.ns.path {
+			if !pn.dead {
+				if c, ok := in.cmds[pn.prefix()+name]; ok {
+					return c, pn.prefix() + name, true
+				}
+			}
 		}
 	}
 	return nil, name, false
