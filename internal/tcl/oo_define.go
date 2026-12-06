@@ -356,6 +356,14 @@ func (in *Interp) registerOODefine() {
 			for _, s := range o.cls.supers {
 				s.subs = removeClass(s.subs, o.cls)
 			}
+			// Nothing mixes in what is no longer a class.
+			for _, m := range o.cls.mixinObjs {
+				m.mixins = removeClass(m.mixins, o.cls)
+			}
+			for _, m := range o.cls.mixinOf {
+				m.mixins = removeClass(m.mixins, o.cls)
+			}
+			o.cls.mixinObjs, o.cls.mixinOf = nil, nil
 			o.cls = nil
 		}
 		if o.class != nil {
