@@ -786,7 +786,10 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 			return "", err
 		}
 		cmd, _, ok := in.findCmd(a[1])
-		if !ok || cmd.ooObj == nil {
+		if ok {
+			cmd = in.followImport(cmd)
+		}
+		if !ok || cmd == nil || cmd.ooObj == nil {
 			return "0", nil
 		}
 		o := cmd.ooObj

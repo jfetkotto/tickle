@@ -286,6 +286,9 @@ func (in *Interp) newOONamespace(nsName string) *namespace {
 // ooCreateObject makes an object of cls named name. extraNS names its
 // namespace when given.
 func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, error) {
+	if name == "" {
+		return nil, ooErr("TCL OO EMPTY_NAME", "object name must not be empty")
+	}
 	key, full := in.qualifyCmd(name)
 	if _, ok := in.cmds[key]; ok {
 		return nil, ooErr("TCL OO OVERWRITE_OBJECT", "can't create object %q: command already exists with that name", name)
@@ -302,7 +305,16 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 	o.ns = in.newOONamespace(nsName)
 	cmd := &command{name: key, ooObj: o, ooKind: "object"}
 	cmd.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, true) }
-	cmd.onDelete = func() { in.ooDestroy(o, false) }
+	cmd.onDelete = func() {
+		if cc := in.curOOCall(); o.dying && !o.dead && cc != nil && cc.obj == o && cc.name == "<destructor>" {
+			// The command went while the destructor ran: the object's
+			// variables go with its namespace.
+			for _, v := range o.ns.vars {
+				v.val, v.defined, v.isArray, v.arr = "", false, false, nil
+			}
+		}
+		in.ooDestroy(o, false)
+	}
 	o.cmd = cmd
 	in.cmds[key] = cmd
 	my := &command{name: o.ns.prefix() + "my", ooObj: o, ooKind: "privateObject"}
