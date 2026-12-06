@@ -805,17 +805,25 @@ func (in *Interp) invoke(c *Call) (string, error) {
 	if in.Trace != nil {
 		in.Trace(c)
 	}
+	var etr []*execTrace
 	if cmd.origin != "" {
+		etr = cmd.etraces
 		if cmd = in.followImport(cmd); cmd == nil {
 			e := errorf("invalid command name %q", name)
 			e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
 			return "", e
 		}
+		if len(etr) > 0 {
+			etr = append(append([]*execTrace(nil), etr...), cmd.etraces...)
+		}
+	}
+	if etr == nil {
+		etr = cmd.etraces
 	}
 	if !compiledCmd(c) {
 		in.cmdCount++
 	}
-	if len(in.stepTraces) == 0 && len(cmd.etraces) == 0 {
+	if len(in.stepTraces) == 0 && len(etr) == 0 {
 		return in.dispatch(cmd, c)
 	}
 	// A command watched by a step trace higher up runs the step traces.
@@ -827,22 +835,22 @@ func (in *Interp) invoke(c *Call) (string, error) {
 			}
 		}
 	}
-	if err := in.runExecTraces(cmd.etraces, "enter", c.Args, 0, ""); err != nil {
+	if err := in.runExecTraces(etr, "enter", c.Args, 0, ""); err != nil {
 		return "", err
 	}
 	hasStep := false
-	for _, t := range cmd.etraces {
+	for _, t := range etr {
 		if t.has("enterstep") || t.has("leavestep") {
 			hasStep = true
 		}
 	}
 	if hasStep {
-		in.stepTraces = append(append([][]*execTrace(nil), in.stepTraces...), cmd.etraces)
+		in.stepTraces = append(append([][]*execTrace(nil), in.stepTraces...), etr)
 	}
 	r, err := in.dispatch(cmd, c)
 	in.stepTraces = steps
 	code, res, _ := exceptionInfo(r, err)
-	if terr := in.runExecTraces(cmd.etraces, "leave", c.Args, code, res); terr != nil {
+	if terr := in.runExecTraces(etr, "leave", c.Args, code, res); terr != nil {
 		return "", terr
 	}
 	for _, l := range steps {
