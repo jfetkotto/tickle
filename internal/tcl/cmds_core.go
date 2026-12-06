@@ -38,6 +38,7 @@ func registerCore(in *Interp) {
 	registerDict(in)
 	registerRegexp(in)
 	registerMisc(in)
+	registerExtra(in)
 }
 
 func cmdSet(in *Interp, c *Call) (string, error) {

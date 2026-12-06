@@ -103,3 +103,40 @@ func TestLsearchLsortAgainstTclsh(t *testing.T) {
 	}
 	compareBatch(t, scripts)
 }
+
+func TestExtraCommandsAgainstTclsh(t *testing.T) {
+	if _, err := exec.LookPath("tclsh"); err != nil {
+		t.Skip("tclsh not installed")
+	}
+	r := rand.New(rand.NewSource(11))
+	nums := []string{"0", "1", "5", "-3", "10", "2", "0.5", "1.5", "-2.5", "3", "x", "1e1"}
+	var scripts []string
+	for n := 0; n < 600; n++ {
+		var a []string
+		switch r.Intn(6) {
+		case 0:
+			a = []string{nums[r.Intn(len(nums))]}
+		case 1:
+			a = []string{nums[r.Intn(len(nums))], nums[r.Intn(len(nums))]}
+		case 2:
+			a = []string{nums[r.Intn(len(nums))], []string{"to", ".."}[r.Intn(2)], nums[r.Intn(len(nums))]}
+		case 3:
+			a = []string{nums[r.Intn(len(nums))], nums[r.Intn(len(nums))], "by", nums[r.Intn(len(nums))]}
+		case 4:
+			a = []string{nums[r.Intn(len(nums))], "count", nums[r.Intn(len(nums))]}
+		default:
+			a = []string{nums[r.Intn(len(nums))], "count", nums[r.Intn(len(nums))], "by", nums[r.Intn(len(nums))]}
+		}
+		scripts = append(scripts, "lseq "+strings.Join(a, " "))
+	}
+	for _, s := range []string{
+		`lremove {a b c d e} 1 3`, `lremove {a b c} end`, `lremove {a b c} 7 -1`, `lremove {a b c} x`, `lremove`, `lremove {{}{}}`,
+		`tcl::prefix match {apple apricot} app`, `tcl::prefix match {apple apricot} ap`, `tcl::prefix match -error {} {a b} c`,
+		`tcl::prefix match -message wombat {apa bepa bear} be`, `tcl::prefix match -exact {apa} ap`, `tcl::prefix match {} foo`,
+		`tcl::prefix all {apa aska appa} ap`, `tcl::prefix longest {apa aska appa} a`, `tcl::prefix longest {apa apa} a`, `tcl::prefix bogus`,
+		`tcl::string::length abc`, `tcl::string::insert abc 1 X`, `tcl::string::insert abc`, `tcl::string::map {a b} aaa`,
+	} {
+		scripts = append(scripts, s)
+	}
+	compareBatch(t, scripts)
+}

@@ -762,6 +762,8 @@ func joinOr(l []string) string {
 		return ""
 	case 1:
 		return l[0]
+	case 2:
+		return l[0] + " or " + l[1]
 	}
 	return strings.Join(l[:len(l)-1], ", ") + ", or " + l[len(l)-1]
 }
