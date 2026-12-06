@@ -201,6 +201,7 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 			return "", nil
 		}
 		var out []string
+		epoch := v.epoch
 		for _, k := range v.sortedKeys() {
 			if len(a) == 2 && !globMatch(a[1], k, false) {
 				continue
@@ -210,6 +211,10 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 				return "", err
 			}
 			if !ok {
+				if nv := in.lookup(a[0], false); nv == nil || nv.epoch != epoch {
+					// A read trace unset the array.
+					return "", in.noSuchVar(a[0]+"("+k+")", "read")
+				}
 				continue
 			}
 			out = append(out, k, val)
