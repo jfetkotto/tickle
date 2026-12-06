@@ -50,6 +50,29 @@ func ParseAtConts(file, text string, line, character int, conts []int) (s *Scrip
 	return s, p.diags
 }
 
+// ParseListAt parses text as the words of a single command (as the text of a
+// braced {*} word is), newlines being ordinary separators, so each word has
+// its position in the file.
+func ParseListAt(file, text string, line, character int, conts []int) (out []*Word) {
+	p := &parser{file: file, src: text, baseLine: line, baseChar: character, conts: conts, list: true}
+	p.lineStarts = append(p.lineStarts, 0)
+	for i := 0; i < len(text); i++ {
+		if text[i] == '\n' {
+			p.lineStarts = append(p.lineStarts, i+1)
+		}
+	}
+	defer func() {
+		if recover() != nil {
+			out = nil
+		}
+	}()
+	c := p.command(false)
+	if c == nil || !p.eof() || len(p.diags) > 0 {
+		return nil
+	}
+	return c.Words
+}
+
 type parser struct {
 	conts      []int
 	file       string
@@ -62,6 +85,8 @@ type parser struct {
 	// loose skips the check that a quoted word is followed by a separator,
 	// for ParseSubst where the text after a string is an operator.
 	loose bool
+	// list reads the text as the words of one command, newlines included.
+	list bool
 	// noBackslash, noVars and noCommands turn off the matching substitution,
 	// for subst's options.
 	noBackslash, noVars, noCommands bool
@@ -202,7 +227,7 @@ func (p *parser) command(inBracket bool) *Command {
 func (p *parser) skipBlanks() {
 	for !p.eof() {
 		c := p.src[p.pos]
-		if isBlank(c) {
+		if isBlank(c) || p.list && c == '\n' {
 			p.pos++
 		} else if c == '\\' && p.pos+1 < len(p.src) && p.src[p.pos+1] == '\n' {
 			p.pos += 2

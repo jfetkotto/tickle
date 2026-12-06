@@ -90,11 +90,20 @@ type Call struct {
 	// expanded is true when a {*} word means Args no longer line up with the
 	// words of Cmd.
 	expanded bool
+	// words, when set, gives the parsed word of each argument even after {*}
+	// expansion of a braced literal.
+	words []*parse.Word
 }
 
 // Word returns the parsed word that produced argument i, or nil when it is
 // not known (a call from Go, or {*} expansion earlier in the command).
 func (c *Call) Word(i int) *parse.Word {
+	if c.words != nil {
+		if i < len(c.words) {
+			return c.words[i]
+		}
+		return nil
+	}
 	if c.Cmd == nil || c.expanded || i >= len(c.Cmd.Words) {
 		return nil
 	}
@@ -620,6 +629,7 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 	in.okExtra = nil
 	args := make([]string, 0, len(cmd.Words))
 	expanded := false
+	var words []*parse.Word
 	for _, w := range cmd.Words {
 		v, err := in.evalWord(w)
 		if err != nil {
@@ -633,15 +643,29 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 				in.logCommand(lerr, cmd.Text, cmd.Pos.Line)
 				return "", in.annotate(lerr, cmd)
 			}
+			var ew []*parse.Word
+			if w.Kind == parse.Braced {
+				if ew = parse.ParseListAt(in.file, v, w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ew) != len(elems) {
+					ew = nil
+				}
+			}
+			if ew == nil {
+				ew = make([]*parse.Word, len(elems))
+			}
 			args = append(args, elems...)
+			words = append(words, ew...)
 			continue
 		}
 		args = append(args, v)
+		words = append(words, w)
 	}
 	if len(args) == 0 {
 		return "", nil
 	}
 	call := &Call{Args: args, Cmd: cmd, Pos: cmd.Pos, expanded: expanded}
+	if expanded {
+		call.words = words
+	}
 	if w := cmd.Words[0]; w.Kind == parse.Bare && len(w.Parts) == 1 {
 		if _, lit := w.Parts[0].(*parse.Literal); lit && inlineCmds[args[0]] {
 			call.inline = true

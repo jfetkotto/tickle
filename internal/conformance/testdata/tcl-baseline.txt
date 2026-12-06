@@ -13,11 +13,11 @@ eval.test 12
 expr-old.test 430
 expr.test 2134
 for.test 63
-foreach.test 42
+foreach.test 43
 format.test 220
 if.test 65
 incr.test 69
-info.test 212
+info.test 232
 join.test 9
 lindex.test 46
 linsert.test 28
