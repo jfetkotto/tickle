@@ -3,7 +3,7 @@
 # Known gaps behind the remaining failures: errorInfo stack traces ("while executing"), trace,
 # binary, lseq, coroutine, interp, info frame, lsearch/lsort -stride/-sorted/-bisect, string
 # is/ranges edge cases, namespace ensembles and unknown handlers, upvar/uplevel edge cases.
-append.test 44
+append.test 45
 apply.test 40
 cmdIL.test 155
 concat.test 9
@@ -31,17 +31,17 @@ lsearch.test 163
 lset.test 3
 namespace.test 283
 parse.test 74
-proc-old.test 67
+proc-old.test 69
 proc.test 27
 regexp.test 217
 scan.test 126
-set-old.test 142
+set-old.test 144
 set.test 63
 split.test 18
 string.test 684
 subst.test 28
 switch.test 142
 uplevel.test 47
-upvar.test 39
+upvar.test 43
 var.test 162
 while.test 46

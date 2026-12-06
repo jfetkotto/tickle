@@ -244,7 +244,13 @@ func (in *Interp) UnsetVar(full string) error {
 		delete(v.elemTraces, idx)
 		return nil
 	}
-	delete(m, tail)
+	if in.cur != in.global && v.home != in.cur {
+		// A linked variable (global, upvar, namespace) is emptied in
+		// place so the variable it names is unset for everyone.
+		v.val, v.defined, v.isArray, v.arr = "", false, false, nil
+	} else {
+		delete(m, tail)
+	}
 	if v.hasTraces() {
 		in.unsetAll(v, name)
 	}
