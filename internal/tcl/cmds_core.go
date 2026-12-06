@@ -153,6 +153,8 @@ func cmdAppend(in *Interp, c *Call) (string, error) {
 		return "", err
 	} else if ok {
 		cur = s
+	} else if len(c.Args) == 2 {
+		return "", errorf("can't read %q: no such variable", c.Args[1])
 	}
 	cur += strings.Join(c.Args[2:], "")
 	if err := in.SetVar(c.Args[1], cur); err != nil {
@@ -171,8 +173,47 @@ func cmdExpr(in *Interp, c *Call) (string, error) {
 	return in.Expr(strings.Join(c.Args[1:], " "))
 }
 
+// ifCheck finds structural errors in the clauses of an if command, which Tcl
+// reports before evaluating anything.
+func ifCheck(args []string) error {
+	i := 1
+	for {
+		if i >= len(args) {
+			return errorf("wrong # args: no expression after %q argument", args[i-1])
+		}
+		i++
+		if i < len(args) && args[i] == "then" {
+			i++
+		}
+		if i >= len(args) {
+			return errorf("wrong # args: no script following %q argument", args[i-1])
+		}
+		i++
+		if i >= len(args) {
+			return nil
+		}
+		switch args[i] {
+		case "elseif":
+			i++
+			continue
+		case "else":
+			i++
+			if i >= len(args) {
+				return errorf("wrong # args: no script following \"else\" argument")
+			}
+		}
+		if i != len(args)-1 {
+			return errorf("wrong # args: extra words after \"else\" clause in \"if\" command")
+		}
+		return nil
+	}
+}
+
 func cmdIf(in *Interp, c *Call) (string, error) {
 	args := c.Args
+	if err := ifCheck(args); err != nil {
+		return "", err
+	}
 	i := 1
 	for {
 		if i >= len(args) {

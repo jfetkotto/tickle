@@ -135,12 +135,20 @@ func cmdLappend(in *Interp, c *Call) (string, error) {
 		return "", wrongArgs("lappend varName ?value ...?")
 	}
 	var l []string
-	if s, ok, err := in.readVar(c.Args[1], true); err != nil {
-		return "", err
-	} else if ok {
-		l, err = SplitList(s)
-		if err != nil {
+	_, exists, _ := in.readVar(c.Args[1], false)
+	{
+		s, _, err := in.readVar(c.Args[1], true)
+		if err != nil && exists {
 			return "", err
+		}
+		if exists {
+			l, err = SplitList(s)
+			if err != nil {
+				return "", err
+			}
+			if len(c.Args) == 2 {
+				return s, nil
+			}
 		}
 	}
 	l = append(l, c.Args[2:]...)
@@ -262,7 +270,7 @@ func cmdLinsert(in *Interp, c *Call) (string, error) {
 
 func cmdLassign(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
-		return "", wrongArgs("lassign list ?varname ...?")
+		return "", wrongArgs("lassign list ?varName ...?")
 	}
 	l, err := SplitList(c.Args[1])
 	if err != nil {
@@ -333,10 +341,14 @@ func cmdSplit(in *Interp, c *Call) (string, error) {
 
 func cmdLrepeat(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
-		return "", wrongArgs("lrepeat count ?element ...?")
+		return "", wrongArgs("lrepeat count ?value ...?")
 	}
-	n, err := strconv.Atoi(c.Args[1])
-	if err != nil || n < 0 {
+	n64, err := wideArg(c.Args[1])
+	if err != nil {
+		return "", err
+	}
+	n := int(n64)
+	if n64 < 0 || n64 > 1<<40 {
 		return "", errorf("bad count %q: must be integer >= 0", c.Args[1])
 	}
 	if n*(len(c.Args)-2) > 1<<22 {
@@ -459,6 +471,7 @@ func lsetRec(list string, idxs []string, val string) (string, error) {
 func dictCompare(a, b string) int {
 	la, lb := strings.ToLower(a), strings.ToLower(b)
 	i, j := 0, 0
+	zeros := 0
 	for i < len(la) && j < len(lb) {
 		if la[i] >= '0' && la[i] <= '9' && lb[j] >= '0' && lb[j] <= '9' {
 			si := i
@@ -480,7 +493,18 @@ func dictCompare(a, b string) int {
 			if c := strings.Compare(na, nb); c != 0 {
 				return c
 			}
+			if zeros == 0 {
+				za, zb := len(la[si:i])-len(na), len(lb[sj:j])-len(nb)
+				if za < zb {
+					zeros = -1
+				} else if za > zb {
+					zeros = 1
+				}
+			}
 			continue
+		}
+		if la[i] == lb[j] && a[i] != b[j] && zeros == 0 && len(la) == len(a) && len(lb) == len(b) {
+			zeros = strings.Compare(a[i:i+1], b[j:j+1])
 		}
 		if la[i] != lb[j] {
 			if la[i] < lb[j] {
@@ -496,6 +520,9 @@ func dictCompare(a, b string) int {
 		return 1
 	case j < len(lb):
 		return -1
+	}
+	if zeros != 0 {
+		return zeros
 	}
 	return strings.Compare(a, b)
 }

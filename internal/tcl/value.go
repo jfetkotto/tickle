@@ -139,6 +139,10 @@ func parseNumber(s string) (num, bool) {
 			base, digits = 8, body[2:]
 		case 'b', 'B':
 			base, digits = 2, body[2:]
+		case 'd', 'D':
+			if validDigits(body[2:], 10) {
+				digits = body[2:]
+			}
 		}
 	}
 	if validDigits(digits, base) {
