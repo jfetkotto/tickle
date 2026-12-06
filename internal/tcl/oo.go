@@ -523,6 +523,8 @@ func (in *Interp) registerOO() {
 	st.class.instances = []*ooObject{objO, clsO}
 	st.next = 20
 	in.registerOOBuiltins()
+	in.globalNS.walk([]string{"oo"}, true).vars["version"] = &variable{val: "1.3", defined: true}
+	in.globalNS.walk([]string{"oo"}, true).vars["patchlevel"] = &variable{val: "1.3.1", defined: true}
 	in.registerOODefine()
 	in.registerOOHelpers()
 	in.Register("oo::define", cmdOODefine)

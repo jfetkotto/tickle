@@ -8,7 +8,8 @@
 #   bytecode   Checks compiled bytecode (disassembly), which this tree-walking
 #              interpreter does not have.
 #   testcmd    Needs a C-level test command from the Tcl test build (testobj,
-#              procbodytest, ...), which has no counterpart here.
+#              procbodytest, ...), or the frame structure of the real tcltest
+#              package, which has no counterpart here.
 #   sandbox    Needs a facility the sandbox forbids (exec, files outside the
 #              in-memory store, sockets).
 lrange-4.1 valuerep
@@ -41,3 +42,6 @@ proc-old-7.13 sandbox
 proc-old-7.14 sandbox
 var-26.7 sandbox
 var-27.7 sandbox
+info-22.8 testcmd
+info-37.0 testcmd
+info-30.18 valuerep

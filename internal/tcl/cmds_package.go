@@ -19,7 +19,7 @@ var packageSubs = []string{"forget", "ifneeded", "names", "prefer", "present", "
 
 func (in *Interp) pkgs() *pkgState {
 	if in.pkg == nil {
-		in.pkg = &pkgState{provided: map[string]string{"Tcl": "9.1"}, ifneeded: map[string]map[string]string{}}
+		in.pkg = &pkgState{provided: map[string]string{"Tcl": "9.1", "tcl::oo": "1.3.1"}, ifneeded: map[string]map[string]string{}}
 	}
 	return in.pkg
 }
