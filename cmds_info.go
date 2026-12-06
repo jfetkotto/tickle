@@ -214,7 +214,7 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		}
 		return s, nil
 	case "loaded":
-		if err := args(0, 2, " ?interp? ?prefix?"); err != nil {
+		if err := args(0, 1, " ?interp?"); err != nil {
 			return "", err
 		}
 		if len(a) > 0 && a[0] != "" {

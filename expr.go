@@ -1409,6 +1409,18 @@ func registerMathOps(in *Interp) {
 			case 0:
 				return intNum(ident).String(), nil
 			case 1:
+				n, err := strVal(a[0]).number(op, "")
+				if err != nil {
+					return "", err
+				}
+				if n.k == kFloat && math.IsNaN(n.f) {
+					ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
+					ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
+					return "", ex
+				}
+				if n.k == kFloat && (op == "&" || op == "|" || op == "^") {
+					return "", floatOperand(n, op, "")
+				}
 				v, err := unaryOp("+", strVal(a[0]))
 				return v.String(), err
 			}
@@ -1441,6 +1453,9 @@ func registerMathOps(in *Interp) {
 			if _, err := strVal(a[0]).number("**", ""); err != nil {
 				return "", err
 			}
+			if err := nanOperand(a[0], "**"); err != nil {
+				return "", err
+			}
 			v, err := unaryOp("+", strVal(a[0]))
 			return v.String(), err
 		}
@@ -1462,6 +1477,9 @@ func registerMathOps(in *Interp) {
 				return "", usage(op, "value ?value ...?")
 			}
 			if len(a) == 1 {
+				if err := nanOperand(a[0], op); err != nil {
+					return "", err
+				}
 				if op == "-" {
 					v, err := unaryOp("-", strVal(a[0]))
 					return v.String(), err
@@ -1541,4 +1559,14 @@ func literalCmdWord(c *Call) bool {
 	}
 	_, ok := w.Literal()
 	return ok
+}
+
+// nanOperand is the error for a lone NaN operand of an arithmetic command.
+func nanOperand(s, op string) error {
+	if n, ok := parseNumber(s); ok && n.k == kFloat && math.IsNaN(n.f) {
+		ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
+		ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
+		return ex
+	}
+	return nil
 }

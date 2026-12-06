@@ -37,6 +37,15 @@ func parseIndex(s string, length int) (int, error) {
 		}
 		return int(v.Int64())
 	}
+	// wrap32 reads an index integer the way Tcl 8.6 does: anything past 32
+	// bits is not an index, and values from 2**31 up wrap to negative ones.
+	wrap32 := func(v *big.Int) (*big.Int, bool) {
+		lim := big.NewInt(0xFFFFFFFF)
+		if new(big.Int).Abs(v).Cmp(lim) > 0 {
+			return nil, false
+		}
+		return big.NewInt(int64(int32(v.Int64()))), true
+	}
 	// operand reads an integer with no leading sign or space.
 	operand := func(t string) (*big.Int, bool) {
 		if t == "" || isTclSpace(t[0]) {
@@ -46,7 +55,7 @@ func parseIndex(s string, length int) (int, error) {
 		if !ok || !n.isInt() || isTclSpace(t[len(t)-1]) {
 			return nil, false
 		}
-		return n.big(), true
+		return wrap32(n.big())
 	}
 	if strings.HasPrefix(s, "end") {
 		rest := s[3:]
@@ -67,7 +76,11 @@ func parseIndex(s string, length int) (int, error) {
 		return clamp(v.Add(v, big.NewInt(int64(length-1)))), nil
 	}
 	if n, ok := parseNumber(s); ok && n.isInt() {
-		return clamp(n.big()), nil
+		w, ok := wrap32(n.big())
+		if !ok {
+			return 0, bad
+		}
+		return clamp(w), nil
 	}
 	for i := 1; i < len(s); i++ {
 		if s[i] != '+' && s[i] != '-' {
@@ -81,7 +94,11 @@ func parseIndex(s string, length int) (int, error) {
 		if !ok {
 			continue
 		}
-		v := new(big.Int).Set(left.big())
+		lw, ok := wrap32(left.big())
+		if !ok {
+			continue
+		}
+		v := new(big.Int).Set(lw)
 		if s[i] == '-' {
 			v.Sub(v, right)
 		} else {
