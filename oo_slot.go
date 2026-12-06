@@ -8,16 +8,11 @@ oo::class create ::oo::Slot
 oo::define ::oo::Slot {
     method Get {} {error unimplemented}
     method Set list {error unimplemented}
-    method Resolve list {return $list}
     method -set args {
-        set my [namespace which my]
-        set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
         tailcall my Set $args
     }
     method -append args {
-        set my [namespace which my]
-        set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
-        set current [uplevel 1 [list $my Get]]
+        set current [uplevel 1 [list [namespace which my] Get]]
         tailcall my Set [list {*}$current {*}$args]
     }
     method -clear {} {tailcall my Set {}}
@@ -215,24 +210,19 @@ func (in *Interp) registerOOSlots() {
 			if err != nil {
 				return "", err
 			}
+			if impl.resolver {
+				// Class names are read relative to the definition namespace.
+				for i, n := range l {
+					if cmd, _, ok := in.findCmdIn(d.ns, n); ok {
+						if cmd = in.followImport(cmd); cmd != nil && cmd.ooObj != nil {
+							l[i] = cmd.ooObj.name
+						}
+					}
+				}
+			}
 			return "", impl.set(in, d, l)
 		}}
 		if impl.resolver {
-			o.methods["Resolve"] = &ooMethod{name: "Resolve", ownerO: o, kind: "method", builtin: func(in *Interp, cc *ooCall, args []string) (string, error) {
-				if len(args) != 1 {
-					return "", wrongArgs(cc.disp() + " Resolve list")
-				}
-				d, err := in.ooCurDef()
-				if err != nil {
-					return "", err
-				}
-				if cmd, _, ok := in.findCmdIn(d.ns, args[0]); ok {
-					if cmd = in.followImport(cmd); cmd != nil && cmd.ooObj != nil {
-						return cmd.ooObj.name, nil
-					}
-				}
-				return args[0], nil
-			}}
 			o.methods["--default-operation"] = &ooMethod{name: "--default-operation", ownerO: o, kind: "forward", forward: []string{"my", "-set"}}
 		}
 	}
