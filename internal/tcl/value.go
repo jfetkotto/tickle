@@ -313,10 +313,10 @@ func SplitList(s string) ([]string, error) {
 				j++
 			}
 			if depth > 0 {
-				return nil, errorf("unmatched open brace in list")
+				return nil, listErr("BRACE", "unmatched open brace in list")
 			}
 			if j < len(s) && !isTclSpace(s[j]) {
-				return nil, errorf("list element in braces followed by %q instead of space", restOfElement(s[j:]))
+				return nil, listErr("JUNK", "list element in braces followed by %q instead of space", restOfElement(s[j:]))
 			}
 			out = append(out, sb.String())
 			i = j
@@ -341,10 +341,10 @@ func SplitList(s string) ([]string, error) {
 				j++
 			}
 			if !closed {
-				return nil, errorf("unmatched open quote in list")
+				return nil, listErr("QUOTE", "unmatched open quote in list")
 			}
 			if j < len(s) && !isTclSpace(s[j]) {
-				return nil, errorf("list element in quotes followed by %q instead of space", restOfElement(s[j:]))
+				return nil, listErr("JUNK", "list element in quotes followed by %q instead of space", restOfElement(s[j:]))
 			}
 			out = append(out, sb.String())
 			i = j
@@ -464,3 +464,9 @@ func restOfElement(s string) string {
 // FormatFloat formats f as Tcl prints a double, for hosts that register
 // commands returning numbers.
 func FormatFloat(f float64) string { return formatFloat(f) }
+
+func listErr(code, format string, args ...any) *Exception {
+	e := errorf(format, args...)
+	e.ErrorCode = "TCL VALUE LIST " + code
+	return e
+}

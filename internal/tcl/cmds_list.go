@@ -375,7 +375,10 @@ func cmdLmap(in *Interp, c *Call) (string, error) {
 	maxIter := 0
 	for i := 1; i < len(c.Args)-1; i += 2 {
 		vars, err := SplitList(c.Args[i])
-		if err != nil || len(vars) == 0 {
+		if err != nil {
+			return "", err
+		}
+		if len(vars) == 0 {
 			return "", errorf("lmap varlist is empty")
 		}
 		items, err := SplitList(c.Args[i+1])
@@ -396,7 +399,10 @@ func cmdLmap(in *Interp, c *Call) (string, error) {
 					val = g.items[idx]
 				}
 				if err := in.SetVar(v, val); err != nil {
-					return "", c.context(err, "setting lmap loop variable %q", v)
+					if in.execProc != nil {
+						return "", c.context(err, "setting lmap loop variable %q", v)
+					}
+					return "", addContext(err, "setting lmap loop variable %q", v)
 				}
 			}
 		}
@@ -458,6 +464,9 @@ func lsetRec(list string, idxs []string, val string) (string, error) {
 		return "", err
 	}
 	if i < 0 || i > len(l) {
+		if n, ok := parseNumber(idxs[0]); ok && (n.k == kBig || (n.k == kInt && n.i > 1<<31)) {
+			return "", errorf("index %q out of range", idxs[0])
+		}
 		return "", errorf("list index out of range")
 	}
 	if i == len(l) {

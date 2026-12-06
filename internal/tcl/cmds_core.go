@@ -773,7 +773,17 @@ func cmdUplevel(in *Interp, c *Call) (string, error) {
 func concatArgs(args []string) string {
 	var parts []string
 	for _, a := range args {
-		a = strings.TrimFunc(a, func(r rune) bool { return r < 128 && isTclSpace(byte(r)) })
+		a = strings.TrimLeftFunc(a, func(r rune) bool { return r < 128 && isTclSpace(byte(r)) })
+		for len(a) > 0 && isTclSpace(a[len(a)-1]) {
+			bs := 0
+			for k := len(a) - 2; k >= 0 && a[k] == '\\'; k-- {
+				bs++
+			}
+			if bs%2 == 1 {
+				break
+			}
+			a = a[:len(a)-1]
+		}
 		if a != "" {
 			parts = append(parts, a)
 		}
