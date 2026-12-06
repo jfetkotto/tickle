@@ -645,6 +645,9 @@ func (in *Interp) ooLinkVars(f *frame, cc *ooCall) {
 		}
 	}
 	mangle := func(id int, n string) {
+		if _, taken := f.vars[n]; taken {
+			return
+		}
 		key := strconv.Itoa(id) + " : " + n
 		v := cc.obj.ns.vars[key]
 		if v == nil {
