@@ -3,22 +3,16 @@ package tcl
 import (
 	"fmt"
 	"math/big"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
 
 	"github.com/jfetkotto/upfparse/internal/tcl/parse"
+	"github.com/jfetkotto/upfparse/internal/tcl/tclre"
 )
 
-// Regular expressions use Go's RE2 engine. Tcl's ARE syntax is translated
-// where the two differ (word boundaries, \u escapes, character class
-// anchors). Constructs RE2 cannot express, such as back references and
-// look-ahead, fail to compile and are reported as Tcl's "cannot compile
-// regular expression" error.
-
-var reCache sync.Map // key string -> *regexp.Regexp
+var reCache sync.Map // key string -> *tclre.Regexp
 
 type reFlags struct {
 	nocase, line, linestop, lineanchor, expanded bool
@@ -34,122 +28,33 @@ func (f reFlags) key(pat string) string {
 	return string(b) + pat
 }
 
-func compileRegexp(pat string, nocase bool) (*regexp.Regexp, error) {
+// reProg adds string matching to a compiled expression.
+type reProg struct{ *tclre.Regexp }
+
+func (p reProg) MatchString(s string) bool { return p.Find([]rune(s), 0, 0) != nil }
+
+func compileRegexp(pat string, nocase bool) (reProg, error) {
 	return compileFlags(pat, reFlags{nocase: nocase})
 }
 
-func compileFlags(pat string, f reFlags) (*regexp.Regexp, error) {
+func compileFlags(pat string, f reFlags) (reProg, error) {
 	key := f.key(pat)
 	if r, ok := reCache.Load(key); ok {
-		return r.(*regexp.Regexp), nil
+		return reProg{r.(*tclre.Regexp)}, nil
 	}
-	src := translateRE(pat, f.expanded)
-	flags := ""
-	if f.nocase {
-		flags += "i"
-	}
-	// By default "." matches a newline in Tcl; -line and -linestop change that.
-	if !f.line && !f.linestop {
-		flags += "s"
-	}
-	if f.line || f.lineanchor {
-		flags += "m"
-	}
-	if flags != "" {
-		src = "(?" + flags + ")" + src
-	}
-	re, err := regexp.Compile(src)
+	re, err := tclre.Compile(pat, tclre.Flags{
+		NoCase:     f.nocase,
+		LineStop:   f.line || f.linestop,
+		LineAnchor: f.line || f.lineanchor,
+		Expanded:   f.expanded,
+	})
 	if err != nil {
-		return nil, errorf("cannot compile regular expression pattern: %s", strings.TrimPrefix(err.Error(), "error parsing regexp: "))
+		e := errorf("cannot compile regular expression pattern: %s", err.Error())
+		e.ErrorCode = "REGEXP COMPILE"
+		return reProg{}, e
 	}
 	reCache.Store(key, re)
-	return re, nil
-}
-
-// translateRE rewrites the parts of Tcl ARE syntax that RE2 spells differently.
-func translateRE(p string, expanded bool) string {
-	var sb strings.Builder
-	inClass := false
-	for i := 0; i < len(p); i++ {
-		c := p[i]
-		switch {
-		case c == '\\' && i+1 < len(p):
-			i++
-			n := p[i]
-			switch n {
-			case 'm', 'M', 'y':
-				if inClass {
-					sb.WriteByte(n)
-				} else {
-					sb.WriteString(`\b`)
-				}
-			case 'Y':
-				sb.WriteString(`\B`)
-			case 'Z':
-				sb.WriteString(`\z`)
-			case 'u':
-				j := i + 1
-				for j < len(p) && j < i+5 && hexVal(p[j]) >= 0 {
-					j++
-				}
-				sb.WriteString(`\x{` + p[i+1:j] + `}`)
-				i = j - 1
-			case 'U':
-				j := i + 1
-				for j < len(p) && j < i+9 && hexVal(p[j]) >= 0 {
-					j++
-				}
-				sb.WriteString(`\x{` + p[i+1:j] + `}`)
-				i = j - 1
-			case 'x':
-				j := i + 1
-				for j < len(p) && hexVal(p[j]) >= 0 {
-					j++
-				}
-				sb.WriteString(`\x{` + p[i+1:j] + `}`)
-				i = j - 1
-			default:
-				sb.WriteByte('\\')
-				sb.WriteByte(n)
-			}
-		case c == '[' && !inClass:
-			if strings.HasPrefix(p[i:], "[[:<:]]") || strings.HasPrefix(p[i:], "[[:>:]]") {
-				sb.WriteString(`\b`)
-				i += 6
-				continue
-			}
-			inClass = true
-			sb.WriteByte(c)
-			if i+1 < len(p) && p[i+1] == '^' {
-				sb.WriteByte('^')
-				i++
-			}
-			if i+1 < len(p) && p[i+1] == ']' {
-				sb.WriteString(`\]`)
-				i++
-			}
-		case c == ']' && inClass:
-			inClass = false
-			sb.WriteByte(c)
-		case c == '[' && inClass && strings.HasPrefix(p[i:], "[:"):
-			if j := strings.Index(p[i:], ":]"); j > 0 {
-				sb.WriteString(p[i : i+j+2])
-				i += j + 1
-				continue
-			}
-			sb.WriteString(`\[`)
-		case c == '[' && inClass:
-			sb.WriteString(`\[`)
-		case expanded && !inClass && (c == ' ' || c == '\t' || c == '\n' || c == '\r'):
-		case expanded && !inClass && c == '#':
-			for i < len(p) && p[i] != '\n' {
-				i++
-			}
-		default:
-			sb.WriteByte(c)
-		}
-	}
-	return sb.String()
+	return reProg{re}, nil
 }
 
 func registerRegexp(in *Interp) {
@@ -161,24 +66,22 @@ func registerRegexp(in *Interp) {
 // runeIndex converts a byte offset in s to a character index.
 func runeIndex(s string, off int) int { return utf8.RuneCountInString(s[:off]) }
 
-func cmdRegexp(in *Interp, c *Call) (string, error) {
-	args := c.Args[1:]
-	var f reFlags
-	all, inline, indices, about := false, false, false, false
-	start := 0
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		sw := args[0]
-		args = args[1:]
-		if sw == "--" {
-			break
+var regexpOpts = []string{"-all", "-about", "-indices", "-inline", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start", "--"}
+var regsubOpts = []string{"-all", "-command", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start", "--"}
+
+// reOptions reads the leading options of regexp or regsub.
+func reOptions(args []string, names []string, usage string) (opts map[string]bool, f reFlags, start, cmdArg string, rest []string, err error) {
+	opts = map[string]bool{}
+	start = "0"
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+		sw, e := matchWord(args[0], names, "option", true)
+		if e != nil {
+			return nil, f, "", "", nil, e
 		}
+		args = args[1:]
 		switch sw {
-		case "-all":
-			all = true
-		case "-inline":
-			inline = true
-		case "-indices":
-			indices = true
+		case "--":
+			return opts, f, start, cmdArg, args, nil
 		case "-nocase":
 			f.nocase = true
 		case "-line":
@@ -189,54 +92,67 @@ func cmdRegexp(in *Interp, c *Call) (string, error) {
 			f.lineanchor = true
 		case "-expanded":
 			f.expanded = true
-		case "-about":
-			about = true
 		case "-start":
 			if len(args) < 1 {
-				return "", wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?")
+				return nil, f, "", "", nil, wrongArgs(usage)
 			}
-			n, err := strconv.Atoi(args[0])
-			if err != nil {
-				return "", errorf("expected integer but got %q", args[0])
-			}
-			start, args = n, args[1:]
+			start, args = args[0], args[1:]
+		case "-command":
+			opts[sw] = true
 		default:
-			return "", errorf("bad option %q: must be -all, -about, -indices, -inline, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --", sw)
+			opts[sw] = true
 		}
 	}
-	if len(args) < 2 {
-		return "", wrongArgs("regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?")
+	return opts, f, start, cmdArg, args, nil
+}
+
+func startOffset(spec string, n int) (int, bool, error) {
+	i, err := parseIndex(spec, n+1)
+	if err != nil {
+		return 0, false, err
+	}
+	if i < 0 {
+		i = 0
+	}
+	return i, i > n, nil
+}
+
+func cmdRegexp(in *Interp, c *Call) (string, error) {
+	const usage = "regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?"
+	opts, f, startSpec, _, args, err := reOptions(c.Args[1:], regexpOpts, usage)
+	if err != nil {
+		return "", err
+	}
+	all, inline, indices, about := opts["-all"], opts["-inline"], opts["-indices"], opts["-about"]
+	if about {
+		if len(args) < 1 {
+			return "", wrongArgs(usage)
+		}
+	} else if len(args) < 2 {
+		return "", wrongArgs(usage)
 	}
 	re, err := compileFlags(args[0], f)
 	if err != nil {
 		return "", err
 	}
 	if about {
-		return JoinList([]string{strconv.Itoa(re.NumSubexp()), ""}), nil
+		return JoinList([]string{strconv.Itoa(re.NumSubexp()), JoinList(re.InfoFlags())}), nil
 	}
 	s, vars := args[1], args[2:]
 	if inline && len(vars) > 0 {
 		return "", errorf("regexp match variables not allowed when using -inline")
 	}
-	byteStart := 0
-	if start > 0 {
-		r := []rune(s)
-		if start > len(r) {
-			start = len(r)
-		}
-		byteStart = len(string(r[:start]))
+	rs := []rune(s)
+	start, past, err := startOffset(startSpec, len(rs))
+	if err != nil {
+		return "", err
 	}
 	var matches [][]int
-	if all {
-		matches = re.FindAllStringSubmatchIndex(s[byteStart:], -1)
-	} else if m := re.FindStringSubmatchIndex(s[byteStart:]); m != nil {
-		matches = [][]int{m}
-	}
-	for _, m := range matches {
-		for k := range m {
-			if m[k] >= 0 {
-				m[k] += byteStart
-			}
+	if !past {
+		if all {
+			matches = re.FindAll(rs, start)
+		} else if m := re.Find(rs, start, start); m != nil {
+			matches = [][]int{m}
 		}
 	}
 	element := func(m []int, g int) string {
@@ -247,9 +163,9 @@ func cmdRegexp(in *Interp, c *Call) (string, error) {
 			return ""
 		}
 		if indices {
-			return strconv.Itoa(runeIndex(s, m[2*g])) + " " + strconv.Itoa(runeIndex(s, m[2*g+1])-1)
+			return strconv.Itoa(m[2*g]) + " " + strconv.Itoa(m[2*g+1]-1)
 		}
-		return s[m[2*g]:m[2*g+1]]
+		return string(rs[m[2*g]:m[2*g+1]])
 	}
 	if inline {
 		var out []string
@@ -261,16 +177,14 @@ func cmdRegexp(in *Interp, c *Call) (string, error) {
 		return JoinList(out), nil
 	}
 	if len(matches) == 0 {
-		for _, v := range vars {
-			if err := in.SetVar(v, ""); err != nil {
-				return "", err
-			}
-		}
 		return "0", nil
 	}
 	last := matches[len(matches)-1]
 	for i, v := range vars {
 		val := ""
+		if indices {
+			val = "-1 -1"
+		}
 		if i <= re.NumSubexp() {
 			val = element(last, i)
 		}
@@ -285,78 +199,67 @@ func cmdRegexp(in *Interp, c *Call) (string, error) {
 }
 
 func cmdRegsub(in *Interp, c *Call) (string, error) {
-	args := c.Args[1:]
-	var f reFlags
-	all := false
-	start := 0
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		sw := args[0]
-		args = args[1:]
-		if sw == "--" {
-			break
-		}
-		switch sw {
-		case "-all":
-			all = true
-		case "-nocase":
-			f.nocase = true
-		case "-line":
-			f.line = true
-		case "-linestop":
-			f.linestop = true
-		case "-lineanchor":
-			f.lineanchor = true
-		case "-expanded":
-			f.expanded = true
-		case "-start":
-			if len(args) < 1 {
-				return "", wrongArgs("regsub ?-option ...? exp string subSpec ?varName?")
-			}
-			n, err := strconv.Atoi(args[0])
-			if err != nil {
-				return "", errorf("expected integer but got %q", args[0])
-			}
-			start, args = n, args[1:]
-		default:
-			return "", errorf("bad option %q: must be -all, -command, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --", sw)
-		}
+	const usage = "regsub ?-option ...? exp string subSpec ?varName?"
+	opts, f, startSpec, _, args, err := reOptions(c.Args[1:], regsubOpts, usage)
+	if err != nil {
+		return "", err
 	}
 	if len(args) < 3 || len(args) > 4 {
-		return "", wrongArgs("regsub ?-option ...? exp string subSpec ?varName?")
+		return "", wrongArgs(usage)
+	}
+	var cmdPrefix []string
+	if opts["-command"] {
+		cmdPrefix, err = SplitList(args[2])
+		if err != nil {
+			return "", err
+		}
+		if len(cmdPrefix) == 0 {
+			return "", errorf("command prefix must be a list of at least one element")
+		}
 	}
 	re, err := compileFlags(args[0], f)
 	if err != nil {
 		return "", err
 	}
 	s, spec := args[1], args[2]
-	byteStart := 0
-	if start > 0 {
-		r := []rune(s)
-		if start > len(r) {
-			start = len(r)
-		}
-		byteStart = len(string(r[:start]))
+	rs := []rune(s)
+	start, past, err := startOffset(startSpec, len(rs))
+	if err != nil {
+		return "", err
 	}
 	var ms [][]int
-	if all {
-		ms = re.FindAllStringSubmatchIndex(s[byteStart:], -1)
-	} else if m := re.FindStringSubmatchIndex(s[byteStart:]); m != nil {
-		ms = [][]int{m}
+	if !past {
+		if opts["-all"] {
+			ms = re.FindAll(rs, start)
+		} else if m := re.Find(rs, start, start); m != nil {
+			ms = [][]int{m}
+		}
 	}
 	var sb strings.Builder
-	sb.WriteString(s[:byteStart])
-	pos := byteStart
+	sb.WriteString(string(rs[:min(start, len(rs))]))
+	pos := min(start, len(rs))
 	for _, m := range ms {
-		for k := range m {
-			if m[k] >= 0 {
-				m[k] += byteStart
+		sb.WriteString(string(rs[pos:m[0]]))
+		if cmdPrefix != nil {
+			words := append([]string(nil), cmdPrefix...)
+			for g := 0; 2*g < len(m); g++ {
+				if m[2*g] < 0 {
+					words = append(words, "")
+				} else {
+					words = append(words, string(rs[m[2*g]:m[2*g+1]]))
+				}
 			}
+			r, err := in.Eval(JoinList(words))
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(r)
+		} else {
+			sb.WriteString(expandSub(spec, rs, m))
 		}
-		sb.WriteString(s[pos:m[0]])
-		sb.WriteString(expandSub(spec, s, m))
 		pos = m[1]
 	}
-	sb.WriteString(s[pos:])
+	sb.WriteString(string(rs[min(pos, len(rs)):]))
 	if len(args) == 4 {
 		if err := in.SetVar(args[3], sb.String()); err != nil {
 			return "", err
@@ -367,12 +270,12 @@ func cmdRegsub(in *Interp, c *Call) (string, error) {
 }
 
 // expandSub builds the replacement text: & and \0 are the whole match, \1 to
-// \9 are groups, and \& and \\ are literal.
-func expandSub(spec, s string, m []int) string {
+// \9 are groups, and \& and \\ are literal. Any other backslash is kept.
+func expandSub(spec string, rs []rune, m []int) string {
 	var sb strings.Builder
 	group := func(g int) {
 		if 2*g+1 < len(m) && m[2*g] >= 0 {
-			sb.WriteString(s[m[2*g]:m[2*g+1]])
+			sb.WriteString(string(rs[m[2*g]:m[2*g+1]]))
 		}
 	}
 	for i := 0; i < len(spec); i++ {
@@ -380,11 +283,16 @@ func expandSub(spec, s string, m []int) string {
 		case c == '&':
 			group(0)
 		case c == '\\' && i+1 < len(spec):
-			i++
-			if d := spec[i]; d >= '0' && d <= '9' {
+			d := spec[i+1]
+			switch {
+			case d >= '0' && d <= '9':
 				group(int(d - '0'))
-			} else {
+				i++
+			case d == '\\' || d == '&':
 				sb.WriteByte(d)
+				i++
+			default:
+				sb.WriteByte('\\')
 			}
 		default:
 			sb.WriteByte(c)
@@ -542,8 +450,16 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			m = re.FindStringSubmatchIndex(subject)
+			rsub := []rune(subject)
+			m = re.Find(rsub, 0, 0)
 			matched = m != nil
+			if matched {
+				for g := range m {
+					if m[g] >= 0 {
+						m[g] = len(string(rsub[:m[g]]))
+					}
+				}
+			}
 		}
 		if !matched {
 			continue
