@@ -1037,14 +1037,6 @@ func compiledCmd(c *Call) bool {
 	return false
 }
 
-func (in *Interp) lookupGlobalVar(name string) *variable {
-	v, ok := in.globalNS.vars[name]
-	if !ok {
-		return nil
-	}
-	return v
-}
-
 // litLoc is where a script written literally in a file sits.
 type litLoc struct {
 	file       string

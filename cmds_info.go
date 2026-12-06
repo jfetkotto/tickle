@@ -25,9 +25,6 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		}
 		return "", err
 	}
-	if sub == "cmdtype" && in.cs().safe {
-		return "", errorf("not allowed to invoke subcommand cmdtype of info")
-	}
 	a := c.Args[2:]
 	args := func(min, max int, usage string) error {
 		if len(a) < min || len(a) > max {
@@ -85,31 +82,6 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		return strconv.Itoa(in.cmdCount), nil
-	case "cmdtype":
-		if err := args(1, 1, " commandName"); err != nil {
-			return "", err
-		}
-		cmd, _, ok := in.findCmd(a[0])
-		if !ok {
-			e := errorf("unknown command %q", a[0])
-			e.ErrorCode = "TCL LOOKUP COMMAND " + a[0]
-			return "", e
-		}
-		switch {
-		case cmd.coro != nil:
-			return "coroutine", nil
-		case cmd.ooKind != "":
-			return cmd.ooKind, nil
-		case cmd.origin != "":
-			return "import", nil
-		case cmd.proc != nil:
-			return "proc", nil
-		case cmd.alias != nil:
-			return "alias", nil
-		case cmd.ensemble != nil:
-			return "ensemble", nil
-		}
-		return "native", nil
 	case "commands", "procs":
 		if err := args(0, 1, " ?pattern?"); err != nil {
 			return "", err
@@ -120,24 +92,6 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		return boolStr(commandComplete(a[0])), nil
-	case "constant":
-		if err := args(1, 1, " varName"); err != nil {
-			return "", err
-		}
-		name, idx, elem := splitVarName(a[0])
-		v := in.lookup(name, false)
-		if v == nil {
-			return "0", nil
-		}
-		if elem {
-			return boolStr(v.consts[idx]), nil
-		}
-		return boolStr(v.isConst), nil
-	case "consts":
-		if err := args(0, 1, " ?pattern?"); err != nil {
-			return "", err
-		}
-		return in.infoVars(a, func(v *variable) bool { return v.isConst }), nil
 	case "vars":
 		if err := args(0, 1, " ?pattern?"); err != nil {
 			return "", err

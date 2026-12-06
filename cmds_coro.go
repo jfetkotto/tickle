@@ -10,7 +10,6 @@ type coMsg struct {
 	to    []string // yieldto: the command the resumer should run
 	fin   bool     // the coroutine body has finished
 	kill  bool     // unwind and exit
-	args  []string
 	toNS  *namespace
 	probe []string // coroprobe: run this in the coroutine, then stay suspended
 }

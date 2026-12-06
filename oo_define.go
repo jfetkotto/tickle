@@ -169,21 +169,6 @@ func (in *Interp) registerOODefine() {
 		reg(ns, "method", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			return in.ooDefMethod(d, c, false)
 		})
-		reg(ns, "private", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
-			if len(c.Args) < 2 {
-				return "", d.wrong("private cmdName ?arg ...?")
-			}
-			sub := *d
-			sub.priv = true
-			if len(c.Args) == 2 {
-				return in.ooDefineScript(&sub, c.Args[1])
-			}
-			call := &Call{Args: c.Args[1:], Cmd: c.Cmd, Pos: c.Pos, expanded: true}
-			if !c.expanded && c.Cmd != nil && len(c.Cmd.Words) > 1 {
-				call.words = c.Cmd.Words[1:]
-			}
-			return in.ooDefineRun(&sub, func() (string, error) { return in.invoke(call) })
-		})
 		reg(ns, "forward", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			if len(c.Args) < 3 {
 				return "", d.wrong("forward name cmdName ?arg ...?")
@@ -251,55 +236,6 @@ func (in *Interp) registerOODefine() {
 		d.cls.dtor = &ooMethod{name: "<destructor>", proc: p, owner: d.cls, kind: "destructor"}
 		return "", nil
 	})
-	reg(st.defNS, "initialise", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
-		if len(c.Args) != 2 {
-			return "", d.wrong("initialise script")
-		}
-		f := &frame{vars: d.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: d.obj.ns, nsFrame: true}
-		saved := in.cur
-		in.cur = f
-		defer func() { in.cur = saved }()
-		return in.Eval(c.Args[1])
-	})
-	in.cmds[st.defNS.prefix()+"initialize"] = in.cmds[st.defNS.prefix()+"initialise"]
-	reg(st.defNS, "definitionnamespace", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
-		a := c.Args[1:]
-		if len(a) < 1 || len(a) > 2 {
-			return "", wrongArgs("definitionnamespace ?kind? namespace")
-		}
-		inst := false
-		if len(a) == 2 {
-			switch a[0] {
-			case "-class":
-			case "-instance":
-				inst = true
-			default:
-				return "", ooErr("TCL LOOKUP INDEX kind", "bad kind %q: must be -class or -instance", a[0])
-			}
-			a = a[1:]
-		}
-		saved := in.cur.ns
-		if d.ns != nil {
-			in.cur.ns = d.ns
-		}
-		ns := in.findNS(a[0], false)
-		in.cur.ns = saved
-		if ns == nil {
-			return "", ooErr("TCL LOOKUP NAMESPACE "+a[0], "namespace %q not found", a[0])
-		}
-		if inst {
-			d.cls.defInst = ns
-		} else {
-			d.cls.defClass = ns
-		}
-		return "", nil
-	})
-	reg(st.defNS, "classmethod", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
-		if len(c.Args) < 3 || len(c.Args) > 4 {
-			return "", d.wrong("classmethod name ?args body?")
-		}
-		return in.ooDefMethod(&ooDef{obj: d.obj, object: true}, c, false)
-	})
 	reg(st.defNS, "self", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) < 2 {
 			return d.obj.name, nil
@@ -310,12 +246,6 @@ func (in *Interp) registerOODefine() {
 		}
 		call := &Call{Args: c.Args[1:], Cmd: c.Cmd, Pos: c.Pos, expanded: true}
 		return in.ooDefineRun(sub, func() (string, error) { return in.invoke(call) })
-	})
-	reg(st.objNS, "self", true, func(in *Interp, d *ooDef, c *Call) (string, error) {
-		if len(c.Args) != 1 {
-			return "", wrongArgs("self")
-		}
-		return d.obj.name, nil
 	})
 	reg(st.objNS, "class", true, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) != 2 {
@@ -735,61 +665,6 @@ func (in *Interp) registerOOHelpers() {
 			return "", ooErr("TCL OO CLASS_NOT_REACHABLE", "method implementation by %q not reachable from here", c.Args[1])
 		}
 		return "", ooErr("TCL OO CLASS_NOT_THERE", "method has no non-filter implementation by %q", c.Args[1])
-	})
-	reg("classvariable", func(in *Interp, c *Call) (string, error) {
-		cc, err := need(in, "classvariable")
-		if err != nil {
-			return "", err
-		}
-		m := cc.chain[cc.idx]
-		if m.owner == nil {
-			return "", ooErr("TCL OO MISSING_CLASS", "method not defined by a class")
-		}
-		for _, n := range c.Args[1:] {
-			v := m.owner.obj.ns.vars[n]
-			if v == nil {
-				v = &variable{}
-				m.owner.obj.ns.vars[n] = v
-			}
-			in.cur.vars[n] = v
-			v.nlinks++
-			in.cur.markLink(n)
-		}
-		return "", nil
-	})
-	mymethod := func(in *Interp, c *Call) (string, error) {
-		cc, err := need(in, c.Args[0])
-		if err != nil {
-			return "", err
-		}
-		if len(c.Args) < 2 {
-			return "", wrongArgs(c.Args[0] + " methodName ?arg ...?")
-		}
-		return JoinList(append([]string{cc.obj.ns.name + "::my"}, c.Args[1:]...)), nil
-	}
-	reg("mymethod", mymethod)
-	reg("callback", mymethod)
-	reg("link", func(in *Interp, c *Call) (string, error) {
-		cc, err := need(in, "link")
-		if err != nil {
-			return "", err
-		}
-		for _, a := range c.Args[1:] {
-			parts, _ := SplitList(a)
-			name, v := a, a
-			if len(parts) == 2 {
-				name, v = parts[0], parts[1]
-			}
-			vn := v
-			cc.obj.methods[name] = &ooMethod{name: name, public: true, ownerO: cc.obj, builtin: func(in *Interp, cc2 *ooCall, args []string) (string, error) {
-				full := cc2.obj.ns.name + "::" + vn
-				if len(args) == 0 {
-					return in.GetVar(full)
-				}
-				return args[0], in.SetVar(full, args[0])
-			}}
-		}
-		return "", nil
 	})
 }
 

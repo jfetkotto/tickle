@@ -47,7 +47,7 @@ func tclshRun(t *testing.T, scripts []string) ([]string, int) {
 	}
 	out, err := exec.Command(tclshPath(), path).CombinedOutput()
 	lines := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
-	if out == nil || len(out) == 0 {
+	if len(out) == 0 {
 		lines = nil
 	}
 	if err != nil {
@@ -151,15 +151,13 @@ func TestExtraCommandsAgainstTclsh(t *testing.T) {
 		}
 		scripts = append(scripts, "lseq "+strings.Join(a, " "))
 	}
-	for _, s := range []string{
+	scripts = append(scripts, []string{
 		`lremove {a b c d e} 1 3`, `lremove {a b c} end`, `lremove {a b c} 7 -1`, `lremove {a b c} x`, `lremove`, `lremove {{}{}}`,
 		`tcl::prefix match {apple apricot} app`, `tcl::prefix match {apple apricot} ap`, `tcl::prefix match -error {} {a b} c`,
 		`tcl::prefix match -message wombat {apa bepa bear} be`, `tcl::prefix match -exact {apa} ap`, `tcl::prefix match {} foo`,
 		`tcl::prefix all {apa aska appa} ap`, `tcl::prefix longest {apa aska appa} a`, `tcl::prefix longest {apa apa} a`, `tcl::prefix bogus`,
 		`tcl::string::length abc`, `tcl::string::insert abc 1 X`, `tcl::string::insert abc`, `tcl::string::map {a b} aaa`,
-	} {
-		scripts = append(scripts, s)
-	}
+	}...)
 	compareBatch(t, scripts)
 }
 

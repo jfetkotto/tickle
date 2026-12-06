@@ -688,16 +688,14 @@ func (in *Interp) runInNS(ns *namespace, c *Call, script string) (string, error)
 // ensembleDef is a namespace ensemble: a command whose subcommands are
 // commands in a namespace, or are named by a map.
 type ensembleDef struct {
-	ns       *namespace
-	key      string
-	subcmds  []string
-	params   []string
-	mapKeys  []string
-	mapVals  map[string]string
-	unknown  []string
-	prefix   bool
-	subSet   bool
-	paramSet bool
+	ns      *namespace
+	key     string
+	subcmds []string
+	params  []string
+	mapKeys []string
+	mapVals map[string]string
+	unknown []string
+	prefix  bool
 }
 
 var ensCreateOpts = []string{"-command", "-map", "-parameters", "-prefixes", "-subcommands", "-unknown"}

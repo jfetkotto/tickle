@@ -33,7 +33,6 @@ type ooClass struct {
 	ctor      *ooMethod
 	dtor      *ooMethod
 	vars      []string
-	helpers   []*command // the my and myclass commands, wherever renamed
 	privVars  []string
 	mixins    []*ooClass
 	mixinOf   []*ooClass
@@ -104,8 +103,6 @@ type ooDef struct {
 }
 
 func (d *ooDef) wrong(usage string) error { return wrongArgs(d.prefix + usage) }
-
-func (in *Interp) ooState() *ooState { return in.oo }
 
 func ooErr(code string, format string, args ...any) *Exception {
 	e := errorf(format, args...)
@@ -228,46 +225,6 @@ func (o *ooObject) methodChain(name string) []*ooMethod {
 		rev[i], rev[j] = rev[j], rev[i]
 	}
 	return rev
-}
-
-// publicMethods names the methods that can be called from outside.
-func (o *ooObject) methodNames(all, private bool) []string {
-	seen := map[string]bool{}
-	hide := map[string]bool{}
-	consider := func(ms map[string]*ooMethod) {
-		for n, m := range ms {
-			if m.placeholder {
-				continue
-			}
-			if hide[n] || seen[n] {
-				continue
-			}
-			if m.private && !private {
-				hide[n] = true
-				continue
-			}
-			if !m.public && !m.private && !all {
-				hide[n] = true
-				continue
-			}
-			seen[n] = true
-		}
-	}
-	for _, m := range o.mixins {
-		for _, c := range expandClass(m) {
-			consider(c.methods)
-		}
-	}
-	consider(o.methods)
-	for _, c := range o.classChainOf() {
-		consider(c.methods)
-	}
-	var out []string
-	for n := range seen {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (in *Interp) qualifyCmd(name string) (key, full string) {
@@ -750,7 +707,6 @@ func (in *Interp) registerOO() {
 		return "", nil
 	}}
 	in.registerOOSlots()
-	in.trimOOTo86()
 	in.Register("oo::DelegateName", func(in *Interp, c *Call) (string, error) {
 		return c.Args[1] + ":: oo ::delegate", nil
 	})
@@ -1012,7 +968,6 @@ func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unk
 		impl := "method"
 		switch {
 		case x.builtin != nil:
-			impl = "core method: " + QuoteElement(x.name, false)
 			impl = `core method: "` + x.name + `"`
 		case x.forward != nil:
 			impl = "forward"
@@ -1049,34 +1004,4 @@ func (in *Interp) rewriteForwardArgs(ex *Exception, cc *ooCall, fwd []string) er
 	n := *ex
 	n.Value = pre + strings.Join(out, " ") + `"`
 	return &n
-}
-
-// qualifiedVarName finds the fully qualified name of the variable v among
-// the variables of ns and its descendants.
-func (in *Interp) qualifiedVarName(v *variable, ns *namespace) string {
-	for n, x := range ns.vars {
-		if x == v {
-			if ns.parent == nil {
-				return "::" + n
-			}
-			return ns.name + "::" + n
-		}
-	}
-	for _, ch := range ns.children {
-		if q := in.qualifiedVarName(v, ch); q != "" {
-			return q
-		}
-	}
-	return ""
-}
-
-// trimOOTo86 removes the TclOO commands that Tcl 9 added to 8.6's set.
-func (in *Interp) trimOOTo86() {
-	for _, name := range []string{
-		"oo::define::classmethod", "oo::define::definitionnamespace", "oo::define::initialise",
-		"oo::define::initialize", "oo::define::private", "oo::objdefine::private", "oo::objdefine::self",
-		"oo::Helpers::callback", "oo::Helpers::classvariable", "oo::Helpers::link", "oo::Helpers::mymethod",
-	} {
-		delete(in.cmds, name)
-	}
 }

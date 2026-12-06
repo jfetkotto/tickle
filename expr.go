@@ -83,11 +83,6 @@ func barewordErr(text, word string) error {
 	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...%s", word, text, word, word, word, hint)
 }
 
-// parseExpr turns expression text into a tree.
-func parseExpr(text string) (*exprNode, error) {
-	return parseExprAt(text, "", exprBase{})
-}
-
 // exprBase is where expression text starts in a file, so commands inside it
 // have source positions. The zero value means no position is known.
 type exprBase struct {

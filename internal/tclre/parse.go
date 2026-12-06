@@ -32,10 +32,8 @@ var (
 	errCType   = &Error{"invalid character class"}
 	errCollate = &Error{"invalid collating element"}
 	errBadOpt  = &Error{"invalid embedded option"}
-	errBadPat  = &Error{"invalid regular expression"}
 	errMemory  = &Error{"out of memory"}
 	errColors  = &Error{"too many colors"}
-	errTooBig  = &Error{"regular expression is too complex"}
 )
 
 type kind uint8

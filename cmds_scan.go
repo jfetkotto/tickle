@@ -17,14 +17,6 @@ const (
 	scUnsigned
 )
 
-// scanSpec is one conversion of a scan format.
-type scanSpec struct {
-	flags int
-	width int
-	conv  rune
-	index int // 1-based argument index for %n$, else 0
-}
-
 // scanValidate checks a scan format against the number of variables and
 // returns the number of values it produces.
 func scanValidate(format []rune, numVars int) (int, error) {
@@ -216,8 +208,6 @@ func scanCharSet(format []rune, i int) (func(rune) bool, int) {
 }
 
 var (
-	i31 = big.NewInt(1 << 31)
-	i32 = big.NewInt(1 << 32)
 	i63 = new(big.Int).Lsh(big.NewInt(1), 63)
 	i64 = new(big.Int).Lsh(big.NewInt(1), 64)
 )

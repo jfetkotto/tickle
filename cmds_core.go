@@ -120,9 +120,6 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	}
 	r := arith("+", cur, inc).n.String()
 	if err := in.SetVar(c.Args[1], r); err != nil {
-		if e, ok := err.(*Exception); ok && e.ErrorCode == "TCL WRITE VARNAME" && strings.HasSuffix(e.Value, "variable is a constant") {
-			return "", constErr("incr", c.Args[1])
-		}
 		return "", err
 	}
 	return r, nil
@@ -638,13 +635,6 @@ func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
 		return f, true, nil
 	}
 	return nil, false, nil
-}
-
-// frameAt resolves a level argument: "#n" is absolute, a plain number is
-// relative to the current frame.
-func (in *Interp) frameAt(spec string) (*frame, bool) {
-	f, _, err := in.levelFrame(spec)
-	return f, err == nil && f != nil
 }
 
 func cmdUpvar(in *Interp, c *Call) (string, error) {
