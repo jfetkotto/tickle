@@ -1009,7 +1009,7 @@ var inlineCmds = map[string]bool{
 var compiledNames = map[string]bool{
 	"append": true, "break": true, "catch": true, "concat": true, "continue": true, "dict": true, "expr": true,
 	"for": true, "foreach": true, "global": true, "if": true, "incr": true, "lappend": true, "lassign": true,
-	"lindex": true, "linsert": true, "list": true, "llength": true, "lmap": true, "lrange": true, "lremove": true,
+	"lindex": true, "linsert": true, "list": true, "llength": true, "lmap": true, "lrange": true,
 	"lrepeat": true, "lreplace": true, "lset": true, "regexp": true, "regsub": true, "return": true,
 	"set": true, "string": true, "switch": true, "throw": true, "try": true, "unset": true, "upvar": true,
 	"variable": true, "while": true, "yield": true,

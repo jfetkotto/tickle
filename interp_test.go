@@ -89,12 +89,12 @@ var differential = []string{
 	// expr details
 	`expr {1eq4}`, `expr {1ne4}`, `expr {1eqx}`, `expr {1in {1 2}}`, `expr {2inx}`, `expr {1.5x}`, `expr {1x}`, `expr {1e5x}`, `expr {0x1fz}`, `expr {0b12}`, `expr {0o289}`, `expr {1.5.3}`, `expr {08}`, `expr {5e}`,
 	`expr {{1.0} eq {1.00}}`, `expr {"1.0" eq "1.00"}`, `expr {{1.0} == {1.00}}`, `expr {"0x10"}`, `expr {{ 1.0 }}`, `expr {" 5 "}`, `expr {{abc}}`, `expr hypot ( 3 , 4 )`,
-	`expr {hypot("a b", 2.0)}`, `expr {hypot("a", 2.0)}`, `expr acos(-2.0)`, `expr wide(1.0e30)`, `expr wide(-1e30)`, `expr int(1e30)`, `expr NaN`, `expr {NaN+1}`, `expr {1+NaN}`, `expr {NaN == NaN}`, `expr {isnan(NaN)}`,
+	`expr {hypot("a b", 2.0)}`, `expr {hypot("a", 2.0)}`, `expr acos(-2.0)`, `expr wide(1.0e30)`, `expr wide(-1e30)`, `expr int(1e30)`, `expr NaN`, `expr {NaN+1}`, `expr {1+NaN}`, `expr {NaN == NaN}`,
 	`expr {srand(0)}`, `expr {srand(1)}`, `expr {srand(-5)}`, `expr {srand(2**40)}`, `expr {srand(12345)}; expr {rand()}; expr {rand()}`, `expr {srand(1.5)}`, `expr {srand("a")}`,
 	`expr {true}`, `expr {tr}`, `expr {bool(ye)}`, `expr {bool(o)}`, `expr {bool(of)}`, `expr {!tru}`, `expr {!y}`, `expr {!of}`, `expr {!o}`, `expr {!"true "}`, `set v "true "; expr {!$v}`, `set v tru; expr {!$v}`,
 	`expr {0**-1}`, `expr {0.0**-1}`, `expr {0**-1.0}`, `expr {isqrt({rubbish})}`, `expr {isqrt(NaN)}`, `expr {isqrt(-1.0)}`, `expr isqrt(0.0)`, `expr isqrt(15.9)`, `expr {entier(NaN)}`, `expr {int(NaN)}`, `expr {int(Inf)}`, `expr {round(NaN)}`,
-	`expr {isunordered(true, 1.0)}`, `expr {!"foo bar"}`, `expr {~"foo bar"}`, `expr {-"a b"}`, `expr {"a b"+1}`, `expr {1+"a b"}`, `expr {1+{}}`, `expr {- {}}`,
-	`fpclassify 1.5`, `fpclassify 0`, `fpclassify NaN`, `fpclassify gorp`, `fpclassify`, `fpclassify 1e-320`, `fpclassify -Inf`,
+	`expr {!"foo bar"}`, `expr {~"foo bar"}`, `expr {-"a b"}`, `expr {"a b"+1}`, `expr {1+"a b"}`, `expr {1+{}}`, `expr {- {}}`,
+
 	"expr {1 # c\n+ 2}", "expr {max(1# c\n,2)}", `expr {1 #}`, "expr {#c\n 5}",
 	`expr {1 lt 2}`, `expr {"a" lt "b"}`, `expr {2 ge 10}`, `expr {"2" ge "10"}`, `expr {1 gt 0}`, `expr {1 le 1}`, `expr {lt}`, `expr {1 lt}`,
 	`expr 4.9406564584124654e-324`, `expr 2.4703282292062327e-324`, `expr 2.47032822920623e-324`, `expr 1e-324`, `::tcl::mathfunc::abs 1e-324`, `expr {sqrt("1[string repeat 0 616]") == 1e308}`,
@@ -121,14 +121,14 @@ var differential = []string{
 	`binary encode hex abc`, `binary decode hex 616263`, `binary decode hex 6162636`, `binary encode base64 abc`, `binary encode base64 a`, `binary encode base64 ab`, `binary decode base64 YWJj`,
 	`binary decode base64 YQ==`, `binary encode base64 -maxlen 4 abcdefgh`, `binary encode base64 -maxlen 4 -wrapchar | abcdefgh`, `binary decode hex -strict 6g`, `binary decode base64 -strict Y!Q=`,
 	`binary encode uuencode abc`, `binary decode uuencode #86)C`, `binary encode nope abc`, `binary bad`, `binary`, `binary format`,
-	`expr {isnan(NaN)}`, `expr {isinf(Inf)}`, `expr {isfinite(1.0)}`, `expr {isnormal(1.0)}`, `expr {issubnormal(1e-310)}`, `expr {isunordered(NaN, 1)}`, `expr {isunordered(1, 2)}`,
+
 	// dict, array
 	`dict create a 1 b 2`, `dict get {a 1 b 2} b`, `dict get {a 1} z`, `dict set d a 1; dict set d b 2; set d`, `dict set d a b c 1; set d`,
 	`set d {a 1 b 2}; dict unset d a; set d`, `dict exists {a 1} a`, `dict exists {a {b 1}} a b`, `dict keys {a 1 b 2}`, `dict values {a 1 b 2}`,
 	`dict size {a 1 b 2}`, `dict merge {a 1} {b 2} {a 3}`, `dict replace {a 1 b 2} a 9`, `dict remove {a 1 b 2} a`, `set d {}; dict incr d n; dict incr d n 5; set d`,
 	`set d {}; dict append d k x y; set d`, `set d {}; dict lappend d k x y; set d`, `set r {}; dict for {k v} {a 1 b 2} {lappend r $k=$v}; set r`,
 	`dict map {k v} {a 1 b 2} {expr {$v*2}}`, `dict filter {a 1 b 2 c 3} key {[ab]}`, `dict filter {a 1 b 2} value 2`, `dict get {a 1 b}`,
-	`set d {a 1}; dict update d a x {set x 5}; set d`, `set d {a 1}; dict with d {set a 7}; set d`, `dict getdef {a 1} z dflt`,
+	`set d {a 1}; dict update d a x {set x 5}; set d`, `set d {a 1}; dict with d {set a 7}; set d`,
 	`array set a {x 1 y 2}; lsort [array names a]`, `array set a {x 1 y 2}; array size a`, `array set a {x 1}; array exists a`, `array exists nope`,
 	`array set a {x 1 y 2}; array get a x`, `set a(1) x; array unset a; array exists a`, `array set a {b 1 c 2 d 3}; array names a [bc]*`,
 	// regexp, regsub, switch
@@ -156,7 +156,7 @@ var differential = []string{
 	// file, misc
 	`file join a b c`, `file join /a b`, `file join a /b c`, `file dirname /a/b/c`, `file dirname a`, `file dirname /a`, `file tail /a/b.txt`, `file extension /a/b.txt`, `file rootname a/b.txt`,
 	`file split /a/b/c`, `file split a/b`, `file normalize /a/./b/../c`, `file join a//b`, `file join {} a`, `file extension a.b/c`, `file dirname a/b/`, `file tail a/b/`,
-	`lsearch -regexp {a1 b2 c3} {b\d}`, `ledit l 0 0 x`, `set l {a b c}; ledit l 1 1 X Y; set l`, `lsort -dictionary {a1 a10 a2}`, `lindex {a b c} {1}`,
+	`lsearch -regexp {a1 b2 c3} {b\d}`, `lsort -dictionary {a1 a10 a2}`, `lindex {a b c} {1}`,
 	`eval {set x 5}; set x`, `eval set x 6`, `set c "set y 3"; eval $c; set y`, `concat`, `info commands set`, `set x 1; info vars x`,
 	`rename set SET; SET x 5`, `set l {}; foreach x {1 2 3} {lappend l [expr {$x*$x}]}; set l`, `set x {*}{a b}`, `list {*}{a b} c`, `set l {a b}; list {*}$l {*}$l`,
 	`puts`, `set a 1; set b [set a]; list $a $b`, "set x \"a\\nb\"; string length $x", `set v 3; set s "v=$v [expr {$v+1}]"`, `set s {a b}; set t "x${s}y"`,

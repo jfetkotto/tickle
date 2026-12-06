@@ -197,9 +197,6 @@ func formatString(f string, args []string) (string, error) {
 			} else {
 				wide = true
 			}
-		case 'L':
-			i++
-			bigv = true
 		}
 		conv := ch()
 		i++

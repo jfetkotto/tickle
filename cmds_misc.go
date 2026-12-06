@@ -453,11 +453,25 @@ func cmdApply(in *Interp, c *Call) (string, error) {
 
 // ---- file (path manipulation only; the interpreter has no file system) ----
 
+var fileSubs = []string{"atime", "attributes", "channels", "copy", "delete", "dirname", "executable", "exists",
+	"extension", "isdirectory", "isfile", "join", "link", "lstat", "mkdir", "mtime", "nativename", "normalize",
+	"owned", "pathtype", "readable", "readlink", "rename", "rootname", "separator", "size", "split", "stat",
+	"system", "tail", "tempfile", "type", "volumes", "writable"}
+
 func cmdFile(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("file subcommand ?arg ...?")
 	}
-	sub, a := c.Args[1], c.Args[2:]
+	sub, err := matchWord(c.Args[1], fileSubs, "subcommand", true)
+	if err != nil {
+		if e, ok := err.(*Exception); ok {
+			e.Value = strings.Replace(e.Value, "bad subcommand", "unknown or ambiguous subcommand", 1)
+			e.Value = strings.Replace(e.Value, "ambiguous subcommand", "unknown or ambiguous subcommand", 1)
+			e.Value = strings.Replace(e.Value, "unknown or unknown or", "unknown or", 1)
+		}
+		return "", err
+	}
+	a := c.Args[2:]
 	one := func() (string, error) {
 		if len(a) != 1 {
 			return "", wrongArgs("file " + sub + " name")

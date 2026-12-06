@@ -80,6 +80,12 @@ func barewordErr(text, word string) error {
 	if len(word) > 1 && word[1] >= '0' && word[1] <= '9' && invalidOctal(word) {
 		hint = " (invalid octal number?)"
 	}
+	switch strings.ToLower(word) {
+	case "0b":
+		hint = " (invalid binary number?)"
+	case "0o":
+		hint = " (invalid octal number?)"
+	}
 	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...%s", word, text, word, word, word, hint)
 }
 

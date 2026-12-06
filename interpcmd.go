@@ -64,8 +64,8 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 		return "", wrongArgs("interp cmd ?arg ...?")
 	}
 	subs := []string{"alias", "aliases", "bgerror", "cancel", "children", "create", "debug", "delete", "eval", "exists",
-		"expose", "hidden", "hide", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "share",
-		"slaves", "target", "transfer"}
+		"expose", "hide", "hidden", "issafe", "invokehidden", "limit", "marktrusted", "recursionlimit", "slaves",
+		"share", "target", "transfer"}
 	sub, err := matchWord(c.Args[1], subs, "option", true)
 	if err != nil {
 		return "", err

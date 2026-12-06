@@ -109,9 +109,6 @@ func scanValidate(format []rune, numVars int) (int, error) {
 		case 'L':
 			flags |= scBig
 			ch = next()
-		case 'j', 'q', 'z', 't':
-			flags |= scLonger
-			ch = next()
 		}
 		if flags&scSuppress == 0 && numVars > 0 && objIndex >= numVars {
 			return 0, badIndex()
@@ -346,9 +343,6 @@ scan:
 			ch = nextRune(format, &fi)
 		case 'L':
 			flags |= scBig
-			ch = nextRune(format, &fi)
-		case 'j', 'q', 'z', 't':
-			flags |= scLonger
 			ch = nextRune(format, &fi)
 		}
 		op, base, noskip := ch, 10, false

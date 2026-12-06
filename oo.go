@@ -1,6 +1,7 @@
 package tickle
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -437,6 +438,10 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 // or, failing that, the unknown method.
 func (in *Interp) ooBuildChain(o *ooObject, name string, public, running bool) (chain []*ooMethod, nfilters int, unknown bool) {
 	chain = o.methodChain(name)
+	if name == "new" && o == in.oo.class.obj {
+		// oo::class itself cannot make unnamed objects in Tcl 8.6.
+		chain = nil
+	}
 	if len(chain) > 0 && public && !chain[0].public {
 		chain = nil
 	}
@@ -717,6 +722,9 @@ func (in *Interp) registerOOBuiltins() {
 			scopes[scopeUnexported] = true
 		}
 		names := o.listMethods(true, scopes)
+		if o == in.oo.class.obj {
+			names = slices.DeleteFunc(names, func(n string) bool { return n == "new" })
+		}
 		if len(names) == 0 {
 			return "", ooErr("TCL LOOKUP METHOD "+name, "object %q has no visible methods", o.name)
 		}

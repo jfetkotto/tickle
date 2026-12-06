@@ -91,7 +91,7 @@ func TestLsearchLsortAgainstTclsh(t *testing.T) {
 		`{a b c d e f}`, `{x 1 y 2 z 3}`, `{B a C b A c}`, `{1 1 2 2 3 3}`, `{apple Banana cherry}`}
 	pats := []string{`a`, `b`, `{a 1}`, `1`, `3`, `7`, `a*`, `{[ab]}`, `10`, `2.5`, `x`, `B`, `{}`}
 	searchOpts := []string{"-all", "-ascii", "-bisect", "-decreasing", "-dictionary", "-exact", "-glob", "-increasing", "-inline", "-integer", "-nocase", "-not", "-real", "-regexp", "-sorted", "-subindices"}
-	valOpts := []string{"-index 0", "-index 1", "-index end", "-index {1 0}", "-start 1", "-stride 2", "-stride 3", "-stride 1", "-index foo", "-start x"}
+	valOpts := []string{"-index 0", "-index 1", "-index end", "-index {1 0}", "-start 1", "-index foo", "-start x"}
 	var scripts []string
 	for n := 0; n < 1500; n++ {
 		var opts []string
@@ -130,38 +130,17 @@ func TestLsearchLsortAgainstTclsh(t *testing.T) {
 
 func TestExtraCommandsAgainstTclsh(t *testing.T) {
 	requireTclsh(t)
-	r := rand.New(rand.NewSource(11))
-	nums := []string{"0", "1", "5", "-3", "10", "2", "0.5", "1.5", "-2.5", "3", "x", "1e1"}
 	var scripts []string
-	for n := 0; n < 600; n++ {
-		var a []string
-		switch r.Intn(6) {
-		case 0:
-			a = []string{nums[r.Intn(len(nums))]}
-		case 1:
-			a = []string{nums[r.Intn(len(nums))], nums[r.Intn(len(nums))]}
-		case 2:
-			a = []string{nums[r.Intn(len(nums))], []string{"to", ".."}[r.Intn(2)], nums[r.Intn(len(nums))]}
-		case 3:
-			a = []string{nums[r.Intn(len(nums))], nums[r.Intn(len(nums))], "by", nums[r.Intn(len(nums))]}
-		case 4:
-			a = []string{nums[r.Intn(len(nums))], "count", nums[r.Intn(len(nums))]}
-		default:
-			a = []string{nums[r.Intn(len(nums))], "count", nums[r.Intn(len(nums))], "by", nums[r.Intn(len(nums))]}
-		}
-		scripts = append(scripts, "lseq "+strings.Join(a, " "))
-	}
 	scripts = append(scripts, []string{
-		`lremove {a b c d e} 1 3`, `lremove {a b c} end`, `lremove {a b c} 7 -1`, `lremove {a b c} x`, `lremove`, `lremove {{}{}}`,
 		`tcl::prefix match {apple apricot} app`, `tcl::prefix match {apple apricot} ap`, `tcl::prefix match -error {} {a b} c`,
 		`tcl::prefix match -message wombat {apa bepa bear} be`, `tcl::prefix match -exact {apa} ap`, `tcl::prefix match {} foo`,
 		`tcl::prefix all {apa aska appa} ap`, `tcl::prefix longest {apa aska appa} a`, `tcl::prefix longest {apa apa} a`, `tcl::prefix bogus`,
-		`tcl::string::length abc`, `tcl::string::insert abc 1 X`, `tcl::string::insert abc`, `tcl::string::map {a b} aaa`,
+		`tcl::string::length abc`, `tcl::string::map {a b} aaa`,
 	}...)
 	compareBatch(t, scripts)
 }
 
-func TestTraceConstAgainstTclsh(t *testing.T) {
+func TestTraceAgainstTclsh(t *testing.T) {
 	requireTclsh(t)
 	pre := `proc tr {args} {lappend ::log $args}; set ::log {}; `
 	body := []string{
@@ -195,14 +174,6 @@ func TestTraceConstAgainstTclsh(t *testing.T) {
 		`trace add variable x write {set ::x 9; list}; set x 1; set x`,
 		`trace add variable x wrong tr`, `trace add variable x {} tr`, `trace add variable x`, `trace add bogus x read tr`, `trace`, `trace bogus`, `trace add`,
 		`trace info variable nosuch`, `trace add variable x(1) read tr; set x(1) 1; set x(1); set ::log`,
-		`const A 1; list [catch {set A 2} m] $m`, `const A 1; list [catch {unset A} m] $m [info exists A]`, `const A 1; unset -nocomplain A; set A`,
-		`const A 1; list [catch {append A x} m] $m`, `const A 1; list [catch {incr A} m] $m`, `const A 1; list [catch {lappend A x} m] $m`,
-		`const A 1; const A 2; set A`, `const`, `const A`, `const A 1 2`, `const a(1) 2`, `array set X {a b}; const X 1`,
-		`const ::nosuchns::x 10`, `proc p {} {const L 1; catch {set L 2} m; set m}; p`, `const A {a 1}; catch {dict set A a 2} m; set m`,
-		`trace add variable X write tr; const X gorp; list $::log [set X]`, `trace add variable X write {error bad}; catch {const X 1} m; list $m [catch {set X 2}]`,
-		`trace add variable X read tr; const X gorp; list $X $X $::log`,
-		`const A 1; upvar 0 A B; catch {set B 2} m; set m`, `const A 1; catch {array set A {a 1}} m; set m`, `const A 1; info exists A`,
-		`namespace eval n {const X 1}; catch {set n::X 2} m; set m`,
 	}
 	var scripts []string
 	for _, b := range body {
@@ -222,11 +193,7 @@ func TestArrayAgainstTclsh(t *testing.T) {
 		`array anymore a s-9-a`, `array anymore a bogus`, `array anymore a s-1-b`, `array startsearch nosuch`, `set q 1; array startsearch q`, `array startsearch`,
 		`array set b {}; array exists b`, `array set a {1}`, `set q 1; array set q {a b}`, `set q 1; array set q {}`, `array set a(1) {a b}`,
 		`array unset a x; lsort [array names a]`, `array unset a *; array size a`, `array unset a; array exists a`, `array unset nosuch`, `array unset a x y`,
-		`array default set a 7; list [array default get a] [array default exists a] [set a(nope)] [array size a]`, `array default get a`, `array default exists a`,
-		`array default set a 7; array default unset a; array default exists a`, `array default get nosuch`, `array default exists nosuch`, `array default bogus a`,
-		`array default set a 7; list [array get a nope] [info exists a(nope)] [array names a]`,
-		`set r {}; array for {k v} a {lappend r $k=$v}; lsort $r`, `array for {k} a {}`, `array for {k v} nosuch {}`, `array for {k v} a {break}`, `array for {k v} a {error boom}`,
-		`array for {k v} a {set a(new) 1}`,
+
 		`array`, `array bogus a`, `array s a`, `array ne a x`, `array exists`, `array size`,
 		`trace add variable a array tr; array names a; set ::log`, `trace add variable a array tr; array size a; array get a; set ::log`,
 		`proc tr {args} {lappend ::log $args}; set ::log {}; trace add variable a array tr; array exists a; array set a {q 1}; set ::log`,
@@ -247,8 +214,8 @@ func TestInfoAgainstTclsh(t *testing.T) {
 		`info args n::p`, `info args set`, `info args nosuch`, `info args`, `info body n::q`, `info body set`, `info default n::p b v`, `list [info default n::p b v] $v`, `list [info default n::p a v] $v`, `info default n::p zz v`, `info default n::p a`,
 		`top 5`, `info level`, `info level 0`, `info level 1`, `info level x`, `info level 1 2`, `proc t {} {info level 0}; t`, `proc t {} {info level 1}; t`, `proc t {} {info level -1}; t`, `proc t {} {info level 2}; t`, `proc t {} {info level -5}; t`,
 		`namespace eval n {info level}`, `namespace eval n {info level 1}`, `lsort [info vars]`, `lsort [info vars t*]`, `lsort [info globals t*]`, `info globals g`, `info vars ::n::*`, `info vars n::*`, `lsort [info vars ::t*]`, `info vars nosuch::*`, `info locals`,
-		`info consts`, `info consts K`, `info constant K`, `info constant g`, `info constant nosuch`, `info constant`, `info exists g`, `info exists nosuch`, `info exists`,
-		`info cmdtype set`, `info cmdtype top`, `info cmdtype nosuch`, `info cmdtype`, `expr {[info cmdcount] > 0}`,
+		`info exists g`, `info exists nosuch`, `info exists`,
+		`expr {[info cmdcount] > 0}`,
 		`info complete {a b}`, `info complete "a {b"`, `info complete "a \\\n"`, `info complete "a \"b"`, `info complete "a \[b"`, `info complete "a;"`, `info complete ""`, `info complete "#c"`, `info complete "a {b\n"`, `info complete "a \\\\"`, `info complete "a {b}}"`,
 		`info complete`, `info complete a b`, `info complete "\{"`, `info complete "a \\{"`, `info complete "{a}b"`, `info complete "a b;\\\n"`,
 		`info functions abs`, `lsort [info functions s*]`, `info functions nosuch`, `info patchlevel`, `info tclversion`, `info patchlevel x`, `info sharedlibextension x`, `info hostname x`,
@@ -257,15 +224,6 @@ func TestInfoAgainstTclsh(t *testing.T) {
 	var scripts []string
 	for _, b := range body {
 		scripts = append(scripts, pre+b)
-	}
-	compareBatch(t, scripts)
-}
-
-func TestMathFuncsAgainstTclsh(t *testing.T) {
-	requireTclsh(t)
-	var scripts []string
-	for _, e := range []string{`signbit(-0.0)`, `signbit(2)`, `signbit(-3)`, `dim(5,3)`, `dim(3,5)`, `dim(2.5,1)`, `trunc(2.7)`, `trunc(-2.7)`, `trunc(5)`, `logb(8)`, `logb(0)`, `log2(8)`, `log2(5)`, `exp2(3)`, `expm1(1e-5)`, `log1p(1e-5)`, `cbrt(27)`, `cbrt(-8)`, `copysign(3,-1)`, `copysign(3,1)`, `erf(0.5)`, `erfc(0.5)`, `gamma(5)`, `gamma(0)`, `gamma(-1)`, `lgamma(0)`, `acosh(2)`, `asinh(1)`, `atanh(1)`, `atanh(2)`, `fma(2,3,4)`, `ldexp(1,4)`, `ldexp(1.5,2)`, `nextafter(1,2)`, `nextafter(1,0)`, `remainder(7,3)`, `remainder(8,3)`, `remainder(1,0)`, `fma(1,2)`, `ldexp(1,2.5)`, `acosh(0.5)`, `dim(1,2,3)`, `trunc(1e300)`, `trunc(inf)`, `signbit(nan)`, `logb(inf)`, `copysign(inf,-1)`, `erf(abc)`, `cbrt("x")`} {
-		scripts = append(scripts, "expr {"+e+"}")
 	}
 	compareBatch(t, scripts)
 }

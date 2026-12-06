@@ -512,7 +512,7 @@ func cmdCatch(in *Interp, c *Call) (string, error) {
 	in.cur, in.depth, in.call = savedCur, savedDepth, savedCall
 	code, r, opts := exceptionInfo(r, err)
 	if err == nil {
-		opts = append(opts, in.okExtra...)
+		opts = append(append([]string(nil), in.okExtra...), opts...)
 	}
 	if code == CodeError {
 		in.setErrorGlobals(r, opts)
@@ -931,15 +931,15 @@ func exceptionInfo(r string, err error) (Code, string, []string) {
 		if info == "" {
 			info = e.Value
 		}
-		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", e.codeOrNone(), "-errorstack", JoinList(e.Stack), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
+		return CodeError, e.Value, append(append([]string(nil), e.Extra...), "-code", "1", "-level", "0", "-errorstack", JoinList(e.Stack), "-errorcode", e.codeOrNone(), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line+1))
 	case CodeReturn:
-		opts := []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
+		opts := append(append([]string(nil), e.Extra...), "-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level))
 		if e.ReturnCode == CodeError {
 			opts = append(opts, "-errorcode", e.codeOrNone())
 		}
-		return CodeReturn, e.Value, append(opts, e.Extra...)
+		return CodeReturn, e.Value, opts
 	}
-	return e.Code, e.Value, append([]string{"-code", strconv.Itoa(int(e.Code)), "-level", "0"}, e.Extra...)
+	return e.Code, e.Value, append(append([]string(nil), e.Extra...), "-code", strconv.Itoa(int(e.Code)), "-level", "0")
 }
 
 // setErrorGlobals sets errorCode and errorInfo, which Tcl keeps for the last error.

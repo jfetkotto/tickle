@@ -265,12 +265,10 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 	}
 	item := func(i int) (string, error) { return path.follow(list[i]) }
 	index := -1
-	lastI := 0
 	if mode == "sorted" && !all && !not {
 		lower, upper := start-1, listc
 		for lower+1 != upper {
 			i := (lower + upper) / 2
-			lastI = i
 			v, err := item(i)
 			if err != nil {
 				return "", err
@@ -333,7 +331,6 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 	} else {
 		var out []string
 		for i := start; i < listc; i++ {
-			lastI = i
 			v, err := item(i)
 			if err != nil {
 				return "", err
@@ -401,13 +398,6 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 	}
 	if index < 0 {
 		return "", nil
-	}
-	switch {
-	case subindices:
-		if lastI >= listc {
-			return "", nil
-		}
-		return item(lastI)
 	}
 	return list[index], nil
 }

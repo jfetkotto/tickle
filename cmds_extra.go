@@ -170,8 +170,6 @@ func allEqual(l []string) bool {
 	return true
 }
 
-// ---- lseq ----
-
 // matchWord resolves a keyword that may be abbreviated. With wantErr it
 // builds Tcl's "bad operation" message in the order the keywords are listed.
 func matchWord(arg string, names []string, what string, wantErr bool) (string, error) {

@@ -387,13 +387,8 @@ func cmdLrepeat(in *Interp, c *Call) (string, error) {
 	return JoinList(out), nil
 }
 
-func cmdLmap(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, false) }
-
-func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
-	cmdName := "lmap"
-	if filter {
-		cmdName = "lfilter"
-	}
+func cmdLmap(in *Interp, c *Call) (string, error) {
+	const cmdName = "lmap"
 	if len(c.Args) < 4 || len(c.Args)%2 != 0 {
 		return "", wrongArgs(cmdName + " varList list ?varList list ...? command")
 	}
@@ -419,14 +414,12 @@ func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
 	}
 	var out []string
 	for it := 0; it < maxIter; it++ {
-		var cur []string
 		for _, g := range groups {
 			for k, v := range g.vars {
 				val := ""
 				if idx := it*len(g.vars) + k; idx < len(g.items) {
 					val = g.items[idx]
 				}
-				cur = append(cur, val)
 				if err := in.SetVar(v, val); err != nil {
 					if in.execLambda != "" {
 						return "", c.context(err, "setting "+cmdName+" loop variable %q", v)
@@ -449,16 +442,6 @@ func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
 				}
 			}
 			return "", err
-		}
-		if filter {
-			keep, ok := parseBool(r)
-			if !ok {
-				return "", errorf("expected boolean value but got %q", r)
-			}
-			if keep {
-				out = append(out, cur...)
-			}
-			continue
 		}
 		out = append(out, r)
 	}
