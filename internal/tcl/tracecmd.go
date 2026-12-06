@@ -12,6 +12,7 @@ type execTrace struct {
 	ops    string
 	cmd    string
 	active bool
+	gone   bool // removed, so it no longer fires
 }
 
 func (t *execTrace) has(op string) bool {
@@ -48,6 +49,7 @@ func (in *Interp) traceCmdChange(add bool, kind, name string, ops []string, cmd 
 	}
 	for i, t := range *list {
 		if t.cmd == cmd && t.ops == opstr {
+			t.gone = true
 			*list = append((*list)[:i:i], (*list)[i+1:]...)
 			break
 		}
@@ -75,7 +77,7 @@ func (in *Interp) traceCmdInfo(kind, name string) (string, error) {
 // empty for a deletion. Errors are ignored, as Tcl does.
 func (in *Interp) fireCommandTraces(cmd *command, old, newName, op string) {
 	for _, t := range append([]*execTrace(nil), cmd.ctraces...) {
-		if !t.has(op) || t.active {
+		if !t.has(op) || t.active || t.gone {
 			continue
 		}
 		t.active = true
@@ -102,7 +104,7 @@ func traceText(s string) string {
 // passed too. An error from a trace is returned.
 func (in *Interp) runExecTraces(list []*execTrace, op string, words []string, code Code, result string) error {
 	for _, t := range append([]*execTrace(nil), list...) {
-		if !t.has(op) || t.active {
+		if !t.has(op) || t.active || t.gone {
 			continue
 		}
 		args := []string{JoinList(words)}

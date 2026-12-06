@@ -152,6 +152,7 @@ type command struct {
 	ctraces, etraces []*execTrace
 	// onDelete runs when the command is deleted.
 	onDelete func()
+	dead     bool // deleted by rename to {}
 	coro     *coro
 	ooObj    *ooObject
 	ooKind   string
@@ -862,6 +863,11 @@ func (in *Interp) invoke(c *Call) (string, error) {
 	}
 	if err := in.runExecTraces(etr, "enter", c.Args, 0, ""); err != nil {
 		return "", err
+	}
+	if cmd.dead {
+		e := errorf("invalid command name %q", name)
+		e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
+		return "", e
 	}
 	hasStep := false
 	for _, t := range etr {

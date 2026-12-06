@@ -869,6 +869,7 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 			cmd.onDelete()
 		}
 		in.removeCmdKeys(cmd)
+		cmd.dead = true
 	} else {
 		in.removeCmdKeys(cmd)
 		in.cmds[old] = cmd
