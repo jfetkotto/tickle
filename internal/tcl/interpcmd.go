@@ -1,6 +1,7 @@
 package tcl
 
 import (
+	"github.com/jfetkotto/upfparse/internal/tcl/parse"
 	"sort"
 	"strconv"
 	"strings"
@@ -172,6 +173,10 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 		script := a[1]
 		if len(a) > 2 {
 			script = concatArgs(a[1:])
+		} else if w := c.Word(3); w != nil && w.Kind == parse.Braced {
+			if f, ok := in.topSource(); ok {
+				return t.evalSourceAt(f, script, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+			}
 		}
 		return t.Eval(script)
 	case "issafe":

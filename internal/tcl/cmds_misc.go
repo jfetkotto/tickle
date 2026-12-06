@@ -774,9 +774,8 @@ func cmdApply(in *Interp, c *Call) (string, error) {
 		if f, ok := in.topSource(); ok {
 			// The lambda text is itself a script of one command, whose second
 			// word is the body, so the body's position is known.
-			ls, ds := parse.ParseAtConts(in.file, c.Args[1], w.InnerPos.Line, w.InnerPos.Character, w.Conts)
-			if len(ds) == 0 && len(ls.Commands) == 1 && len(ls.Commands[0].Words) >= 2 {
-				if bw := ls.Commands[0].Words[1]; bw.Kind == parse.Braced {
+			if ws := parse.ParseListAt(in.file, c.Args[1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ws) >= 2 {
+				if bw := ws[1]; bw.Kind == parse.Braced {
 					p.abs, p.file = true, f
 					p.bodyPos, p.conts = bw.InnerPos, bw.Conts
 				}

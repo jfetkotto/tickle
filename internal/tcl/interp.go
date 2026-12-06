@@ -225,6 +225,7 @@ type Interp struct {
 	procScripts map[*procDef]*scriptT
 
 	lastResult string
+	litPos     map[string]litLoc
 	child      *childState
 	rng        *rngState
 }
@@ -245,6 +246,7 @@ func New(opts Options) *Interp {
 		exprCache:   map[exprKey]*exprNode{},
 		file:        opts.File,
 		scriptFile:  opts.File,
+		litPos:      map[string]litLoc{},
 	}
 	in.globalNS = newNamespace("::", nil)
 	in.global = &frame{vars: in.globalNS.vars, ns: in.globalNS, nsFrame: true}
@@ -371,6 +373,20 @@ func (in *Interp) EvalFile(file, text string) (string, error) {
 	return in.evalScriptUnit(s)
 }
 
+// evalSourceAt evaluates text that sits at a known place in a file, as the
+// literal body of "interp eval" does, so its frames report that place.
+func (in *Interp) evalSourceAt(file, text string, line, char int, conts []int) (string, error) {
+	saved := in.file
+	in.file = file
+	defer func() { in.file = saved }()
+	defer in.pushFrame("source", file)()
+	s, err := in.parseTextAt(text, file, line, char, conts)
+	if err != nil {
+		return "", err
+	}
+	return in.evalScriptUnit(s)
+}
+
 // Result is the result of the last command, as Tcl's interp result.
 func (in *Interp) Result() string { return in.lastResult }
 
@@ -438,6 +454,17 @@ func (in *Interp) scriptFor(c *Call, i int) (*parse.Script, error) {
 
 // evalBody evaluates argument i of c as a script.
 func (in *Interp) evalBody(c *Call, i int) (string, error) {
+	if w := c.Word(i); w == nil || w.Kind != parse.Braced {
+		// A script that was written literally earlier and has only been
+		// passed along keeps the place it was written.
+		if loc, ok := in.litPos[c.Args[i]]; ok && len(c.Args[i]) > 0 {
+			s, ds := parse.ParseAtConts(loc.file, c.Args[i], loc.line, loc.char, loc.conts)
+			if len(ds) == 0 {
+				defer in.pushFrame("source", loc.file)()
+				return in.evalScriptUnit(s)
+			}
+		}
+	}
 	s, err := in.scriptFor(c, i)
 	if err != nil {
 		return "", err
@@ -682,6 +709,24 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 			call.inline = true
 		}
 	}
+	if f, ok := in.topSource(); ok && len(args) > 1 {
+		// The literal arguments of a running command keep the places they
+		// were written, wherever they are passed on to be evaluated.
+		for k, w := range call.literalWords(cmd) {
+			if w != nil && w.Kind == parse.Braced && k > 0 {
+				text := args[k]
+				old, had := in.litPos[text]
+				in.litPos[text] = litLoc{f, w.InnerPos.Line, w.InnerPos.Character, w.Conts}
+				defer func() {
+					if had {
+						in.litPos[text] = old
+					} else {
+						delete(in.litPos, text)
+					}
+				}()
+			}
+		}
+	}
 	r, err := in.invoke(call)
 	if err != nil {
 		in.logCommand(err, cmd.Text, cmd.Pos.Line)
@@ -888,4 +933,22 @@ func (in *Interp) lookupGlobalVar(name string) *variable {
 		return nil
 	}
 	return v
+}
+
+// litLoc is where a script written literally in a file sits.
+type litLoc struct {
+	file       string
+	line, char int
+	conts      []int
+}
+
+// literalWords gives the parsed word behind each argument.
+func (c *Call) literalWords(cmd *parse.Command) []*parse.Word {
+	if c.words != nil {
+		return c.words
+	}
+	if len(cmd.Words) == len(c.Args) {
+		return cmd.Words
+	}
+	return nil
 }
