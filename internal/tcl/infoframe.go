@@ -58,6 +58,10 @@ func (in *Interp) infoFrame(a []string) (string, error) {
 		return "", wrongArgs("info frame ?number?")
 	}
 	top := len(in.cframes)
+	virtual := top == 0
+	if virtual {
+		top = 1
+	}
 	if len(a) == 0 {
 		return strconv.Itoa(top), nil
 	}
@@ -81,6 +85,9 @@ func (in *Interp) infoFrame(a []string) (string, error) {
 	}
 	if idx < 0 || idx >= top {
 		return "", bad()
+	}
+	if virtual {
+		return "type precompiled", nil
 	}
 	fr := in.cframes[idx]
 	out := []string{"type", fr.typ, "line", strconv.Itoa(fr.line)}

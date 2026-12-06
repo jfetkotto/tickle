@@ -19,6 +19,7 @@ type childState struct {
 	frames   bool
 	counter  int
 	cmdKey   string
+	hidden   map[string]*command
 }
 
 type aliasInfo struct {
@@ -258,7 +259,9 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 			return "", errorf("alias %q in path %q not found", a[1], a[0])
 		}
 		return JoinList(al.targetPath), nil
-	case "marktrusted", "bgerror", "hidden", "hide", "expose", "invokehidden", "limit", "cancel", "share", "transfer":
+	case "hide", "expose", "hidden", "invokehidden":
+		return in.interpHidden(sub, a)
+	case "marktrusted", "bgerror", "limit", "cancel", "share", "transfer":
 		return "", nil
 	}
 	return "", nil
@@ -397,4 +400,101 @@ func (in *Interp) interpAlias(a []string) (string, error) {
 		return r, err
 	}}
 	return name, nil
+}
+
+// interpHidden implements interp hide, expose, hidden and invokehidden.
+func (in *Interp) interpHidden(sub string, a []string) (string, error) {
+	usage := map[string]string{"hide": "path cmdName ?hiddenCmdName?", "expose": "path hiddenCmdName ?cmdName?",
+		"hidden": "path", "invokehidden": "path ?-namespace? ?-global? ?--? cmd ?arg ..?"}[sub]
+	min, max := map[string]int{"hide": 2, "expose": 2, "hidden": 1, "invokehidden": 2}[sub], map[string]int{"hide": 3, "expose": 3, "hidden": 1, "invokehidden": -1}[sub]
+	if len(a) < min || (max >= 0 && len(a) > max) {
+		return "", wrongArgs("interp " + sub + " " + usage)
+	}
+	t, _, err := in.interpAt(a[0])
+	if err != nil {
+		return "", err
+	}
+	cs := t.cs()
+	if cs.hidden == nil {
+		cs.hidden = map[string]*command{}
+	}
+	switch sub {
+	case "hidden":
+		var names []string
+		for n := range cs.hidden {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		return JoinList(names), nil
+	case "hide":
+		name := a[1]
+		hn := name
+		if len(a) == 3 {
+			hn = a[2]
+		}
+		if strings.Contains(hn, "::") {
+			return "", errorf("cannot use namespace qualifiers in hidden command token (rename)")
+		}
+		key := strings.TrimLeft(name, ":")
+		cmd, ok := t.cmds[key]
+		if !ok {
+			return "", errorf("unknown command %q", name)
+		}
+		if _, dup := cs.hidden[hn]; dup {
+			return "", errorf("hidden command named %q already exists", hn)
+		}
+		delete(t.cmds, key)
+		cs.hidden[hn] = cmd
+	case "expose":
+		hn := a[1]
+		name := hn
+		if len(a) == 3 {
+			name = a[2]
+		}
+		if strings.Contains(name, "::") {
+			return "", errorf("cannot expose to a namespace (use expose to toplevel, then rename)")
+		}
+		cmd, ok := cs.hidden[hn]
+		if !ok {
+			return "", errorf("unknown hidden command %q", hn)
+		}
+		if _, dup := t.cmds[name]; dup {
+			return "", errorf("exposed command %q already exists", name)
+		}
+		delete(cs.hidden, hn)
+		t.cmds[name] = cmd
+	case "invokehidden":
+		rest := a[1:]
+		for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
+			if rest[0] == "--" {
+				rest = rest[1:]
+				break
+			}
+			if rest[0] == "-global" {
+				rest = rest[1:]
+				continue
+			}
+			if rest[0] == "-namespace" && len(rest) > 1 {
+				rest = rest[2:]
+				continue
+			}
+			break
+		}
+		if len(rest) == 0 {
+			return "", wrongArgs("interp invokehidden " + usage)
+		}
+		cmd, ok := cs.hidden[rest[0]]
+		if !ok {
+			return "", errorf("invalid hidden command name %q", rest[0])
+		}
+		key := "\x00hidden:" + rest[0]
+		t.cmds[key] = cmd
+		defer delete(t.cmds, key)
+		words := append([]string{key}, rest[1:]...)
+		saved := t.cur
+		t.cur = t.global
+		defer func() { t.cur = saved }()
+		return t.invoke(&Call{Args: words})
+	}
+	return "", nil
 }
