@@ -393,8 +393,8 @@ func (in *Interp) ooAddMethod(d *ooDef, m *ooMethod) {
 func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
 	// c.Args is: method name ?flag? args body.
 	a := c.Args[1:]
-	if len(a) != 3 && len(a) != 4 {
-		return "", d.wrong("method name ?option? args body")
+	if len(a) != 3 {
+		return "", d.wrong("method name args body")
 	}
 	private = private || d.priv
 	pub, priv := ooVisibleByName(a[0]), private
@@ -793,8 +793,8 @@ func (in *Interp) registerOOHelpers() {
 	})
 }
 
-var ooInfoObjectSubs = []string{"call", "class", "creationid", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "properties", "variables", "vars"}
-var ooInfoClassSubs = []string{"call", "constructor", "definition", "definitionnamespace", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "mixinof", "properties", "subclasses", "superclasses", "variables"}
+var ooInfoObjectSubs = []string{"call", "class", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "variables", "vars"}
+var ooInfoClassSubs = []string{"call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables"}
 
 func (in *Interp) ooInfo(kind string, a []string) (string, error) {
 	subs := ooInfoObjectSubs

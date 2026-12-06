@@ -729,8 +729,8 @@ func (in *Interp) registerOO() {
 	st.class.instances = []*ooObject{objO, clsO}
 	st.next = 20
 	in.registerOOBuiltins()
-	in.globalNS.walk([]string{"oo"}, true).vars["version"] = &variable{val: "1.3", defined: true}
-	in.globalNS.walk([]string{"oo"}, true).vars["patchlevel"] = &variable{val: "1.3.1", defined: true}
+	in.globalNS.walk([]string{"oo"}, true).vars["version"] = &variable{val: "1.1.0", defined: true}
+	in.globalNS.walk([]string{"oo"}, true).vars["patchlevel"] = &variable{val: "1.1.0", defined: true}
 	in.registerOODefine()
 	in.registerOOHelpers()
 	in.Register("oo::define", cmdOODefine)
@@ -750,6 +750,7 @@ func (in *Interp) registerOO() {
 		return "", nil
 	}}
 	in.registerOOSlots()
+	in.trimOOTo86()
 	in.Register("oo::DelegateName", func(in *Interp, c *Call) (string, error) {
 		return c.Args[1] + ":: oo ::delegate", nil
 	})
@@ -1073,4 +1074,15 @@ func (in *Interp) qualifiedVarName(v *variable, ns *namespace) string {
 		}
 	}
 	return ""
+}
+
+// trimOOTo86 removes the TclOO commands that Tcl 9 added to 8.6's set.
+func (in *Interp) trimOOTo86() {
+	for _, name := range []string{
+		"::oo::define::classmethod", "::oo::define::definitionnamespace", "::oo::define::initialise",
+		"::oo::define::initialize", "::oo::define::private", "::oo::objdefine::private", "::oo::objdefine::self",
+		"::oo::Helpers::callback", "::oo::Helpers::classvariable", "::oo::Helpers::link", "::oo::Helpers::mymethod",
+	} {
+		delete(in.cmds, name)
+	}
 }
