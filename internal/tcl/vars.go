@@ -329,6 +329,7 @@ func (in *Interp) UnsetVar(full string) error {
 		return nil
 	}
 	v.declared = false
+	wasArray := v.isArray
 	if v.isArray {
 		v.arrGone = true
 	}
@@ -348,7 +349,7 @@ func (in *Interp) UnsetVar(full string) error {
 		delete(m, tail)
 	}
 	if v.hasTraces() {
-		tmp := &variable{traces: v.traces, elemTraces: v.elemTraces, isArray: v.isArray}
+		tmp := &variable{traces: v.traces, elemTraces: v.elemTraces, isArray: wasArray}
 		if linked {
 			v.traces, v.elemTraces = nil, nil
 		}
