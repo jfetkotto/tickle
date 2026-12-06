@@ -136,6 +136,13 @@ func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, st
 		ns = in.globalNS
 	} else {
 		ns = in.findNS(qual, false)
+		if !strings.HasPrefix(qual, "::") && (ns == nil || !varPresent(ns.vars[tail])) {
+			// A relative qualified name that finds nothing is tried again
+			// from the global namespace.
+			if g := in.globalNS.walk(nsSegments(qual), false); g != nil && (ns == nil || varPresent(g.vars[tail])) {
+				ns = g
+			}
+		}
 	}
 	if ns == nil {
 		return nil, tail
