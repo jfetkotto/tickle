@@ -79,7 +79,7 @@ func (in *Interp) runEvent(ev *timerEvent) {
 	saved := in.cur
 	in.cur = in.global
 	defer func() { in.cur = saved }()
-	_, _ = in.Eval(ev.script)
+	_, _ = in.nonNRE(func() (string, error) { return in.Eval(ev.script) })
 }
 
 // sleepUntil moves the clock on to the earliest timer and reports false when

@@ -41,6 +41,7 @@ type coro struct {
 	done    bool
 	toMode  bool // suspended in yieldto
 	injects [][]string
+	baseLen int // frames below the coroutine's own, while it runs
 	cstack  int // callbacks from commands that cannot be suspended
 }
 
@@ -65,6 +66,7 @@ func (in *Interp) enterCoro(co *coro, msg coMsg) coMsg {
 	base := len(outer.cframes)
 	in.cframes = append(append([]*cmdFrame(nil), outer.cframes...), co.saved.cframes...)
 	in.curCoro = co
+	co.baseLen = base
 	co.running = true
 	co.resume <- msg
 	reply := <-co.yield

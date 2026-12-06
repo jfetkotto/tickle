@@ -43,6 +43,11 @@ func (in *Interp) noteCommand(text string, line int) {
 	if n == 0 {
 		return
 	}
+	if co := in.curCoro; co != nil && n == co.baseLen {
+		// A coroutine's own script has no frame: the frame reported is its
+		// resumer's.
+		return
+	}
 	fr := in.cframes[n-1]
 	fr.cmd = text
 	if fr.typ == "source" {
