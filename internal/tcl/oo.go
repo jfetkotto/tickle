@@ -305,6 +305,7 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 	st.ids++
 	o := &ooObject{name: full, key: key, class: cls, methods: map[string]*ooMethod{}, id: st.ids}
 	o.ns = in.newOONamespace(nsName)
+	o.ns.ooObj = o
 	cmd := &command{name: key, ooObj: o, ooKind: "object"}
 	cmd.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, true) }
 	cmd.onDelete = func() {
@@ -418,6 +419,10 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 	}
 	if !o.ns.dead && o.ns.parent != nil {
 		in.deleteNS(o.ns)
+	}
+	if first != nil && !viaMethod {
+		in.reportBG(first)
+		first = nil
 	}
 	return first
 }

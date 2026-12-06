@@ -16,6 +16,7 @@ type namespace struct {
 	path     []*namespace
 	unknown  []string
 	dead     bool
+	ooObj    *ooObject // the object this is the namespace of
 }
 
 func newNamespace(name string, parent *namespace) *namespace {

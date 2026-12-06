@@ -261,7 +261,32 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 		return JoinList(al.targetPath), nil
 	case "hide", "expose", "hidden", "invokehidden":
 		return in.interpHidden(sub, a)
-	case "marktrusted", "bgerror", "limit", "cancel", "share", "transfer":
+	case "bgerror":
+		if len(a) < 1 || len(a) > 2 {
+			return "", wrongArgs("interp bgerror path ?cmdPrefix?")
+		}
+		t, _, err := in.interpAt(a[0])
+		if err != nil {
+			return "", err
+		}
+		if len(a) == 2 {
+			l, err := SplitList(a[1])
+			if err != nil {
+				return "", err
+			}
+			if len(l) == 0 {
+				return "", errorf("cmdPrefix must be list of at least one element")
+			}
+			t.evs().bgHandler = a[1]
+			if a[1] == "::tcl::Bgerror" {
+				t.evs().bgHandler = ""
+			}
+		}
+		if h := t.evs().bgHandler; h != "" {
+			return h, nil
+		}
+		return "::tcl::Bgerror", nil
+	case "marktrusted", "limit", "cancel", "share", "transfer":
 		return "", nil
 	}
 	return "", nil

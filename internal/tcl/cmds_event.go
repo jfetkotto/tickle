@@ -23,6 +23,16 @@ type eventState struct {
 	next   int
 	skew   int64 // milliseconds the clock has been moved on by waiting
 	boot   time.Time
+	// bgHandler is the command background errors go to; bgq holds the
+	// ones not yet reported.
+	bgHandler string
+	bgq       []bgError
+	bgBusy    bool
+}
+
+type bgError struct {
+	msg  string
+	opts []string
 }
 
 func (in *Interp) evs() *eventState {
@@ -46,6 +56,7 @@ func (in *Interp) runDue(idleOnly bool) bool {
 	for {
 		var pick *timerEvent
 		now := in.nowMS()
+		in.flushBG()
 		for _, ev := range e.events {
 			if ev.idle || (!idleOnly && ev.due <= now) {
 				if pick == nil || (!ev.idle && pick.idle) || (ev.idle == pick.idle && (ev.due < pick.due || ev.due == pick.due && ev.seq < pick.seq)) {
@@ -79,7 +90,47 @@ func (in *Interp) runEvent(ev *timerEvent) {
 	saved := in.cur
 	in.cur = in.global
 	defer func() { in.cur = saved }()
-	_, _ = in.nonNRE(func() (string, error) { return in.Eval(ev.script) })
+	if _, err := in.nonNRE(func() (string, error) { return in.Eval(ev.script) }); err != nil {
+		in.reportBG(err)
+	}
+}
+
+// reportBG queues a background error for the handler.
+func (in *Interp) reportBG(err error) {
+	if err == nil {
+		return
+	}
+	e, ok := err.(*Exception)
+	if !ok || e.Code != CodeError {
+		return
+	}
+	_, _, opts := exceptionInfo("", err)
+	in.evs().bgq = append(in.evs().bgq, bgError{e.Value, opts})
+}
+
+// flushBG hands queued background errors to the handler.
+func (in *Interp) flushBG() {
+	e := in.evs()
+	if e.bgBusy {
+		return
+	}
+	e.bgBusy = true
+	defer func() { e.bgBusy = false }()
+	for len(e.bgq) > 0 {
+		b := e.bgq[0]
+		e.bgq = e.bgq[1:]
+		h := e.bgHandler
+		if h == "" {
+			if _, _, ok := in.findCmd("bgerror"); !ok {
+				continue
+			}
+			h = "bgerror"
+		}
+		saved := in.cur
+		in.cur = in.global
+		_, _ = in.nonNRE(func() (string, error) { return in.Eval(h + " " + JoinList([]string{b.msg, JoinList(b.opts)})) })
+		in.cur = saved
+	}
 }
 
 // sleepUntil moves the clock on to the earliest timer and reports false when
@@ -308,10 +359,12 @@ func cmdUpdate(in *Interp, c *Call) (string, error) {
 			return "", e
 		}
 		in.runDue(true)
+		in.flushBG()
 		return "", nil
 	}
 	in.runDue(false)
 	in.runDue(true)
+	in.flushBG()
 	return "", nil
 }
 

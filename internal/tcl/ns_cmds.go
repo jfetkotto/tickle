@@ -413,6 +413,13 @@ func (in *Interp) unsetNSVars(ns *namespace) {
 }
 
 func (in *Interp) deleteNS(ns *namespace) {
+	if o := ns.ooObj; o != nil && !o.dead && !o.dying && ns.parent != nil {
+		// Deleting an object's namespace destroys the object.
+		_ = in.ooDestroy(o, false)
+		if ns.dead {
+			return
+		}
+	}
 	in.unsetNSVars(ns)
 	if ns.parent == nil {
 		// The global namespace goes with everything in it.
