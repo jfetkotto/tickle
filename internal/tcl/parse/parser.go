@@ -660,6 +660,11 @@ func runeString(n int) string {
 	if n < 0 || n > utf8.MaxRune {
 		return string(utf8.RuneError)
 	}
+	if n >= 0xD800 && n < 0xE000 {
+		// A lone surrogate has no UTF-8 form; it is kept as a private-use
+		// character so it stays one character in every string operation.
+		return string(rune(0x10F800 + n - 0xD800))
+	}
 	return string(rune(n))
 }
 

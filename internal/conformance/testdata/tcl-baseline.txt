@@ -38,7 +38,7 @@ scan.test 184
 set-old.test 152
 set.test 63
 split.test 18
-string.test 684
+string.test 689
 subst.test 67
 switch.test 144
 uplevel.test 56

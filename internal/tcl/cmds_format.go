@@ -242,6 +242,9 @@ func formatString(f string, args []string) (string, error) {
 			if b := n.big(); b.IsInt64() && b.Int64() >= 0 && b.Int64() <= 0x10FFFF {
 				code = b.Int64()
 			}
+			if code >= 0xD800 && code < 0xE000 {
+				code += 0x10F800 - 0xD800
+			}
 			seg = string(rune(code))
 		case 'u', 'd', 'o', 'p', 'x', 'X', 'b':
 			var (

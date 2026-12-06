@@ -232,6 +232,7 @@ type Interp struct {
 	litPos     map[string]litLoc
 	child      *childState
 	curCoro    *coro
+	pkg        *pkgState
 	rng        *rngState
 }
 
@@ -260,6 +261,7 @@ func New(opts Options) *Interp {
 	registerCore(in)
 	registerMathCommands(in)
 	registerCoro(in)
+	in.Register("package", cmdPackage)
 	for k, v := range map[string]string{
 		"platform": "unix", "os": "Linux", "osVersion": "0", "machine": "x86_64",
 		"byteOrder": "littleEndian", "wordSize": "8", "pointerSize": "8",

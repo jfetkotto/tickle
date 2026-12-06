@@ -176,14 +176,9 @@ func TestAgainstTclsh(t *testing.T) {
 	}
 }
 
-var tclshDir string
-
 func tclsh(t *testing.T, script string) string {
 	t.Helper()
-	if tclshDir == "" {
-		tclshDir = t.TempDir()
-	}
-	path := filepath.Join(tclshDir, "s.tcl")
+	path := filepath.Join(t.TempDir(), "s.tcl")
 	// A fresh sub-interpreter keeps scripts from seeing each other's state.
 	prog := "set i [interp create]\nset c [catch {$i eval [lindex $argv 0]} r]\nputs -nonewline \"$c $r\"\n"
 	if err := os.WriteFile(path, []byte(prog), 0o600); err != nil {

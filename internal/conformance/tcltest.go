@@ -107,8 +107,7 @@ func (s *shim) install() {
 	})
 	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
 	// Test files start with "package require tcltest" and import its commands.
-	in.Register("package", func(in *tcl.Interp, c *tcl.Call) (string, error) { return "", nil })
-	_, _ = in.Eval("namespace eval ::tcltest {namespace export *; proc RunTest {} {}}; namespace import ::tcltest::*")
+	_, _ = in.Eval("package provide tcltest 2.5.9; namespace eval ::tcltest {namespace export *; proc RunTest {} {}}; namespace import ::tcltest::*")
 }
 
 func (s *shim) testConstraint(in *tcl.Interp, c *tcl.Call) (string, error) {
