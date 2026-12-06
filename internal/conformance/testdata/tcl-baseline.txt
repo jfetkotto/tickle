@@ -32,7 +32,7 @@ lreplace.test 3580
 lsearch.test 165
 lseq.test 106
 lset.test 7
-mathfunc.test 73
+mathfunc.test 98
 mathop.test 385
 namespace-old.test 126
 namespace.test 315

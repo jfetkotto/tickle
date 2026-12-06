@@ -12,7 +12,7 @@ func registerLists(in *Interp) {
 		"list": cmdList, "llength": cmdLlength, "lindex": cmdLindex, "lappend": cmdLappend,
 		"lrange": cmdLrange, "lsearch": cmdLsearch, "lsort": cmdLsort, "lreplace": cmdLreplace,
 		"linsert": cmdLinsert, "lreverse": cmdLreverse, "lassign": cmdLassign, "join": cmdJoin,
-		"split": cmdSplit, "ledit": cmdLedit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lset": cmdLset,
+		"split": cmdSplit, "ledit": cmdLedit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lfilter": cmdLfilter, "divmod": cmdDivmod, "frexp": cmdFrexp, "modf": cmdModf, "remquo": cmdRemquo, "lset": cmdLset,
 	} {
 		in.Register(name, fn)
 	}
@@ -366,9 +366,17 @@ func cmdLrepeat(in *Interp, c *Call) (string, error) {
 	return JoinList(out), nil
 }
 
-func cmdLmap(in *Interp, c *Call) (string, error) {
+func cmdLmap(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, false) }
+
+func cmdLfilter(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, true) }
+
+func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
+	cmdName := "lmap"
+	if filter {
+		cmdName = "lfilter"
+	}
 	if len(c.Args) < 4 || len(c.Args)%2 != 0 {
-		return "", wrongArgs("lmap varList list ?varList list ...? command")
+		return "", wrongArgs(cmdName + " varList list ?varList list ...? command")
 	}
 	type group struct{ vars, items []string }
 	var groups []group
@@ -379,7 +387,7 @@ func cmdLmap(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		if len(vars) == 0 {
-			return "", errorf("lmap varlist is empty")
+			return "", errorf("%s varlist is empty", cmdName)
 		}
 		items, err := SplitList(c.Args[i+1])
 		if err != nil {
@@ -392,17 +400,19 @@ func cmdLmap(in *Interp, c *Call) (string, error) {
 	}
 	var out []string
 	for it := 0; it < maxIter; it++ {
+		var cur []string
 		for _, g := range groups {
 			for k, v := range g.vars {
 				val := ""
 				if idx := it*len(g.vars) + k; idx < len(g.items) {
 					val = g.items[idx]
 				}
+				cur = append(cur, val)
 				if err := in.SetVar(v, val); err != nil {
 					if in.execLambda != "" {
-						return "", c.context(err, "setting lmap loop variable %q", v)
+						return "", c.context(err, "setting "+cmdName+" loop variable %q", v)
 					}
-					return "", addContext(err, "setting lmap loop variable %q", v)
+					return "", addContext(err, "setting "+cmdName+" loop variable %q", v)
 				}
 			}
 		}
@@ -420,6 +430,16 @@ func cmdLmap(in *Interp, c *Call) (string, error) {
 				}
 			}
 			return "", err
+		}
+		if filter {
+			keep, ok := parseBool(r)
+			if !ok {
+				return "", errorf("expected boolean value but got %q", r)
+			}
+			if keep {
+				out = append(out, cur...)
+			}
+			continue
 		}
 		out = append(out, r)
 	}
