@@ -39,14 +39,13 @@ func (in *Interp) ooDefineScript(d *ooDef, script string) (string, error) {
 }
 
 // ooDefineDirect runs one definition command given as words.
-func (in *Interp) ooDefineDirect(d *ooDef, c *Call) error {
+func (in *Interp) ooDefineDirect(d *ooDef, c *Call) (string, error) {
 	words := c.Args[2:]
 	call := &Call{Args: words, Cmd: c.Cmd, Pos: c.Pos, expanded: true}
 	if !c.expanded && c.Cmd != nil && len(c.Cmd.Words) > 2 {
 		call.words = c.Cmd.Words[2:]
 	}
-	_, err := in.ooDefineRun(d, func() (string, error) { return in.invoke(call) })
-	return err
+	return in.ooDefineRun(d, func() (string, error) { return in.invoke(call) })
 }
 
 func (in *Interp) ooDefineRun(d *ooDef, run func() (string, error)) (string, error) {
@@ -57,7 +56,7 @@ func (in *Interp) ooDefineRun(d *ooDef, run func() (string, error)) (string, err
 	if d.object {
 		ns = st.objNS
 	}
-	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true}
+	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true, def: d}
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
@@ -65,8 +64,20 @@ func (in *Interp) ooDefineRun(d *ooDef, run func() (string, error)) (string, err
 }
 
 func (in *Interp) ooCurDef() (*ooDef, error) {
-	if n := len(in.oo.def); n > 0 {
-		return in.oo.def[n-1], nil
+	f := in.cur
+	if f.def == nil && f.oo != nil && f.oo.obj.isSlot(in) {
+		// A slot's methods act for the definition script that called them.
+		for g := f.caller; g != nil; g = g.caller {
+			if g.def != nil {
+				return g.def, nil
+			}
+			if g.oo == nil || !g.oo.obj.isSlot(in) {
+				break
+			}
+		}
+	}
+	if f.def != nil {
+		return f.def, nil
 	}
 	return nil, ooErr("TCL OO MONKEY_BUSINESS", "this command may only be called from within the context of an ::oo::define or ::oo::objdefine command")
 }
@@ -94,9 +105,9 @@ func (in *Interp) ooDefineEntry(obj bool, c *Call) (string, error) {
 		d.cls = o.cls
 	}
 	if len(c.Args) == 3 {
-		return "", in.ooDefine(d, c.Args[2])
+		return in.ooDefineScript(d, c.Args[2])
 	}
-	return "", in.ooDefineDirect(d, c)
+	return in.ooDefineDirect(d, c)
 }
 
 func cmdOODefine(in *Interp, c *Call) (string, error)    { return in.ooDefineEntry(false, c) }
@@ -252,7 +263,7 @@ func (in *Interp) registerOODefine() {
 	})
 	reg(st.defNS, "self", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
 		if len(c.Args) < 2 {
-			return "", wrongArgs("self subcommand ?arg ...?")
+			return d.obj.name, nil
 		}
 		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix, selfDef: true}
 		if len(c.Args) == 2 {
@@ -523,7 +534,7 @@ func (in *Interp) registerOOHelpers() {
 			return cc.obj.name, nil
 		}
 		subs := []string{"call", "caller", "class", "filter", "method", "namespace", "next", "object", "target"}
-		sub, err := ensembleSub(c.Args[1], subs)
+		sub, err := matchWord(c.Args[1], subs, "subcommand", true)
 		if err != nil {
 			return "", err
 		}

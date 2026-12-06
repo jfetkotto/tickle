@@ -56,7 +56,8 @@ type frame struct {
 	// links are the names in vars that upvar linked to another variable.
 	links map[string]bool
 	// oo is the method call the frame runs, for self and next.
-	oo *ooCall
+	oo  *ooCall
+	def *ooDef // set on a definition script's frame
 	// tail is a pending tailcall, run once the procedure has returned.
 	tail *tailcallInfo
 }
