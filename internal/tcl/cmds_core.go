@@ -58,7 +58,11 @@ func cmdSet(in *Interp, c *Call) (string, error) {
 		if err := in.SetVar(c.Args[1], c.Args[2]); err != nil {
 			return "", err
 		}
-		return c.Args[2], nil
+		// A write trace may have changed or removed the value.
+		if v, ok, _ := in.readVar(c.Args[1], false); ok {
+			return v, nil
+		}
+		return "", nil
 	}
 	return in.GetVar(c.Args[1])
 }

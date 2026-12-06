@@ -201,6 +201,7 @@ func (in *Interp) SetVar(full, val string) error {
 		}
 		if !v.isArray {
 			v.isArray = true
+			v.arrGone = false
 			v.arr = map[string]string{}
 		}
 		if c, ok := v.consts[idx]; ok && c {
