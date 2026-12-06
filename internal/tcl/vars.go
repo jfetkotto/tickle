@@ -400,6 +400,10 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 	if cc != nil {
 		f.oo = cc
 		f.ns = cc.obj.ns
+		if pc := in.cur.oo; pc != nil && pc != cc && cc.idx > 0 && pc.obj == cc.obj && pc.name == cc.name && in.cur.caller != nil {
+			// A method reached through next runs for the same caller.
+			f.caller = in.cur.caller
+		}
 	}
 	args := c.Args[1+p.skip:]
 	for _, pr := range p.params {

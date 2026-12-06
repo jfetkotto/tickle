@@ -1008,7 +1008,7 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 		if inst {
 			ns = cl.defInst
 		}
-		if ns == nil {
+		if ns == nil || ns == in.globalNS {
 			return "", nil
 		}
 		return ns.name, nil
