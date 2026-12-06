@@ -184,8 +184,6 @@ func (p *exprParser) next() error {
 
 func (p *exprParser) isOp(op string) bool { return p.tok.kind == tkOp && p.tok.text == op }
 
-func (p *exprParser) isWordOp(op string) bool { return p.tok.kind == tkIdent && p.tok.text == op }
-
 func (p *exprParser) parseCond() (*exprNode, error) {
 	c, err := p.parseBinary(0)
 	if err != nil {
