@@ -53,6 +53,7 @@ type ooObject struct {
 	vars    []string
 	dead    bool
 	dying   bool
+	id      int // creation order
 	cmd     *command
 }
 
@@ -67,6 +68,7 @@ type ooCall struct {
 	caller   *ooCall
 	label    string
 	typed    string // the object name as the caller wrote it
+	pub      bool   // called from outside the object
 }
 
 type ooState struct {
@@ -75,6 +77,7 @@ type ooState struct {
 	class   *ooClass
 	helpers *namespace
 	slot    *ooClass
+	ids     int
 	defNS   *namespace
 	objNS   *namespace
 	def     []*ooDef
@@ -259,7 +262,8 @@ func (in *Interp) ooCreateObject(cls *ooClass, name, nsName string) (*ooObject, 
 	} else if _, ok := in.findNSExact(nsName); ok {
 		return nil, ooErr("TCL OO NAMESPACE_IN_USE", "%s already exists", nsName)
 	}
-	o := &ooObject{name: full, key: key, class: cls, methods: map[string]*ooMethod{}}
+	st.ids++
+	o := &ooObject{name: full, key: key, class: cls, methods: map[string]*ooMethod{}, id: st.ids}
 	o.ns = in.newOONamespace(nsName)
 	cmd := &command{name: key, ooObj: o, ooKind: "object"}
 	cmd.fn = func(in *Interp, c *Call) (string, error) { return in.ooInvoke(o, c, true) }
@@ -397,24 +401,9 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		chain = nil
 	}
 	if len(chain) == 0 {
-		if um := o.methodChain("unknown"); len(um) > 0 && name != "unknown" {
-			cc := &ooCall{obj: o, chain: um, name: "unknown", typed: c.Args[0]}
-			return in.ooRun(cc, append([]string{name}, args...))
-		}
-		names := o.methodNames(false, !public)
-		if public {
-			names = o.methodNames(false, false)
-		}
-		msg := "unknown method " + strconv.Quote(name)
-		if len(names) == 0 && public {
-			return "", ooErr("TCL LOOKUP METHOD "+name, "object %q has no visible methods", o.name)
-		}
-		if len(names) > 0 {
-			msg += ": must be " + listNames(names)
-		} else {
-			msg += ": no methods are available"
-		}
-		return "", ooErr("TCL LOOKUP METHOD "+name, "%s", msg)
+		um := o.methodChain("unknown")
+		cc := &ooCall{obj: o, chain: um, name: "unknown", typed: c.Args[0], pub: public, caller: in.curOOCall()}
+		return in.ooRun(cc, append([]string{name}, args...))
 	}
 	cc := &ooCall{obj: o, chain: chain, name: name, caller: in.curOOCall(), typed: c.Args[0]}
 	if fl := o.allFilters(); len(fl) > 0 && !in.inFilter() {
@@ -643,6 +632,25 @@ func (in *Interp) registerOOBuiltins() {
 			return "", wrongArgs(cc.disp() + " varname varName")
 		}
 		return cc.obj.ns.name + "::" + args[0], nil
+	})
+	in.addBuiltin(st.object, "unknown", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		if len(args) == 0 {
+			return "", wrongArgs(cc.disp() + " unknown ?arg ...?")
+		}
+		o := cc.obj
+		name := args[0]
+		scopes := map[int]bool{scopePublic: true}
+		if !cc.pub {
+			scopes[scopeUnexported] = true
+		}
+		names := o.listMethods(true, scopes)
+		if len(names) == 0 {
+			return "", ooErr("TCL LOOKUP METHOD "+name, "object %q has no visible methods", o.name)
+		}
+		return "", ooErr("TCL LOOKUP METHOD "+name, "unknown method %q: must be %s", name, listNames(names))
+	})
+	in.addBuiltin(st.object, "<cloned>", false, func(in *Interp, cc *ooCall, args []string) (string, error) {
+		return "", nil
 	})
 	create := func(in *Interp, cc *ooCall, args []string, withNS bool) (string, error) {
 		cls := cc.obj.cls

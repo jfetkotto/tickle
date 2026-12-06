@@ -662,8 +662,8 @@ func (in *Interp) registerOOHelpers() {
 	})
 }
 
-var ooInfoObjectSubs = []string{"call", "class", "definition", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "variables", "vars"}
-var ooInfoClassSubs = []string{"call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "mixinof", "subclasses", "superclasses", "variables"}
+var ooInfoObjectSubs = []string{"call", "class", "creationid", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "properties", "variables", "vars"}
+var ooInfoClassSubs = []string{"call", "constructor", "definition", "definitionnamespace", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "mixinof", "properties", "subclasses", "superclasses", "variables"}
 
 func (in *Interp) ooInfo(kind string, a []string) (string, error) {
 	subs := ooInfoObjectSubs
@@ -785,6 +785,15 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 		return o.class.obj.name, nil
 	case "namespace":
 		return o.ns.name, nil
+	case "creationid":
+		if len(a) != 1 {
+			return "", wrongArgs("info object creationid objName")
+		}
+		return strconv.Itoa(o.id), nil
+	case "properties":
+		return "", nil
+	case "filters":
+		return JoinList(o.filters), nil
 	case "mixins":
 		var out []string
 		for _, m := range o.mixins {
@@ -792,28 +801,11 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 		}
 		return JoinList(out), nil
 	case "methods":
-		all, priv := false, false
-		for _, f := range a[1:] {
-			switch f {
-			case "-all":
-				all = true
-			case "-private":
-				priv = true
-			default:
-				return "", errorf("bad option %q: must be -all or -private", f)
-			}
+		all, scopes, err := ooMethodOptions(a[1:])
+		if err != nil {
+			return "", err
 		}
-		if all {
-			return JoinList(o.methodNames(false, priv)), nil
-		}
-		var out []string
-		for n, m := range o.methods {
-			if (m.public && !m.private) || (priv && m.private) {
-				out = append(out, n)
-			}
-		}
-		sort.Strings(out)
-		return JoinList(out), nil
+		return JoinList(o.listMethods(all, scopes)), nil
 	case "variables":
 		return JoinList(o.vars), nil
 	case "vars":
@@ -926,36 +918,11 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 		}
 		return methodDef(cl.dtor), nil
 	case "methods":
-		all, priv := false, false
-		for _, f := range a[1:] {
-			switch f {
-			case "-all":
-				all = true
-			case "-private":
-				priv = true
-			default:
-				return "", errorf("bad option %q: must be -all or -private", f)
-			}
+		all, scopes, err := ooMethodOptions(a[1:])
+		if err != nil {
+			return "", err
 		}
-		var out []string
-		seen := map[string]bool{}
-		chain := []*ooClass{cl}
-		if all {
-			chain = expandClass(cl)
-		}
-		for _, c := range chain {
-			for n, m := range c.methods {
-				if seen[n] {
-					continue
-				}
-				if (m.public && !m.private) || (priv && m.private) {
-					seen[n] = true
-					out = append(out, n)
-				}
-			}
-		}
-		sort.Strings(out)
-		return JoinList(out), nil
+		return JoinList(cl.listMethods(all, scopes)), nil
 	case "methodtype", "definition", "forward":
 		if len(a) != 2 {
 			return "", wrongArgs("info class " + sub + " className methodName")
@@ -969,4 +936,102 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 		return "", nil
 	}
 	return "", nil
+}
+
+const (
+	scopePublic = iota
+	scopeUnexported
+	scopePrivate
+)
+
+func (m *ooMethod) scope() int {
+	switch {
+	case m.private:
+		return scopePrivate
+	case m.public:
+		return scopePublic
+	}
+	return scopeUnexported
+}
+
+// ooMethodOptions reads the options of "info object methods" and
+// "info class methods": -all, -private and -scope.
+func ooMethodOptions(opts []string) (all bool, scopes map[int]bool, err error) {
+	scopes = map[int]bool{scopePublic: true}
+	for i := 0; i < len(opts); i++ {
+		switch opts[i] {
+		case "-all":
+			all = true
+		case "-private":
+			scopes = map[int]bool{scopePublic: true, scopeUnexported: true}
+		case "-scope":
+			if i+1 >= len(opts) {
+				return false, nil, errorf("missing argument to -scope")
+			}
+			i++
+			s, e := ensembleSub(opts[i], []string{"private", "public", "unexported"})
+			if e != nil {
+				return false, nil, ooErr("TCL LOOKUP INDEX scope", "bad scope %q: must be private, public, or unexported", opts[i])
+			}
+			switch s {
+			case "public":
+				scopes = map[int]bool{scopePublic: true}
+			case "unexported":
+				scopes = map[int]bool{scopeUnexported: true}
+			case "private":
+				scopes = map[int]bool{scopePrivate: true}
+			}
+		default:
+			return false, nil, ooErr("TCL LOOKUP INDEX option", "bad option %q: must be -all, -private, or -scope", opts[i])
+		}
+	}
+	return all, scopes, nil
+}
+
+// pick lists the methods of the given levels whose first definition has one
+// of the wanted scopes.
+func pickMethods(levels []map[string]*ooMethod, scopes map[int]bool) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, ms := range levels {
+		for n, m := range ms {
+			if m.placeholder || seen[n] {
+				continue
+			}
+			seen[n] = true
+			if scopes[m.scope()] {
+				out = append(out, n)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (o *ooObject) listMethods(all bool, scopes map[int]bool) []string {
+	if !all {
+		return pickMethods([]map[string]*ooMethod{o.methods}, scopes)
+	}
+	var levels []map[string]*ooMethod
+	for _, m := range o.mixins {
+		for _, c := range expandClass(m) {
+			levels = append(levels, c.methods)
+		}
+	}
+	levels = append(levels, o.methods)
+	for _, c := range o.classChainOf() {
+		levels = append(levels, c.methods)
+	}
+	return pickMethods(levels, scopes)
+}
+
+func (cl *ooClass) listMethods(all bool, scopes map[int]bool) []string {
+	if !all {
+		return pickMethods([]map[string]*ooMethod{cl.methods}, scopes)
+	}
+	var levels []map[string]*ooMethod
+	for _, c := range expandClass(cl) {
+		levels = append(levels, c.methods)
+	}
+	return pickMethods(levels, scopes)
 }
