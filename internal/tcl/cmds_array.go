@@ -238,6 +238,9 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 			return "", in.UnsetVar(a[0])
 		}
 		for _, k := range v.sortedKeys() {
+			if _, ok := v.arr[k]; !ok {
+				continue
+			}
 			if globMatch(a[1], k, false) {
 				if err := in.UnsetVar(a[0] + "(" + k + ")"); err != nil {
 					return "", err
@@ -363,7 +366,14 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 			if err := in.SetVar(vars[0], key); err != nil {
 				return "", err
 			}
-			if err := in.SetVar(vars[1], v.arr[key]); err != nil {
+			val, ok, err := in.readVar(a[1]+"("+key+")", true)
+			if err != nil {
+				return "", err
+			}
+			if !ok {
+				continue
+			}
+			if err := in.SetVar(vars[1], val); err != nil {
 				return "", err
 			}
 			stop, err := in.loopBody(c, 4, "array for")

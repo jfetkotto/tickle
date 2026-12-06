@@ -552,7 +552,7 @@ func dictCmd(in *Interp, c *Call, sub string, off int) (string, error) {
 			}
 		}
 		r, bodyErr := in.dictBody(c, len(c.Args)-1, "dict update", "body")
-		if in.varDefined(a[0]) {
+		if _, ok, _ := in.readVar(a[0], false); ok {
 			cur, _ := in.GetVar(a[0])
 			d, err := parseDict(cur)
 			if err != nil {
@@ -601,7 +601,7 @@ func dictCmd(in *Interp, c *Call, sub string, off int) (string, error) {
 			}
 		}
 		r, bodyErr := in.dictBody(c, len(c.Args)-1, "dict with", "body")
-		if in.varDefined(a[0]) {
+		if _, ok, _ := in.readVar(a[0], false); ok {
 			finish := func() error {
 				cur, err := in.GetVar(a[0])
 				if err != nil {

@@ -56,7 +56,7 @@ func newFrame(caller *frame, level int, ns *namespace) *frame {
 // trailing ")" or without "(" is a scalar.
 func splitVarName(s string) (name, index string, isElem bool) {
 	if strings.HasSuffix(s, ")") {
-		if i := strings.IndexByte(s, '('); i > 0 {
+		if i := strings.IndexByte(s, '('); i >= 0 {
 			return s[:i], s[i+1 : len(s)-1], true
 		}
 	}

@@ -43,5 +43,5 @@ subst.test 67
 switch.test 142
 uplevel.test 47
 upvar.test 44
-var.test 179
+var.test 185
 while.test 46

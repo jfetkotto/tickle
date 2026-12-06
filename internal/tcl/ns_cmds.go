@@ -375,7 +375,37 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 }
 
 // deleteNS removes a namespace with its commands, variables and children.
+// unsetNSVars runs the unset traces of the variables of ns and its children
+// as the namespace is deleted, under their fully qualified names.
+func (in *Interp) unsetNSVars(ns *namespace) {
+	var names []string
+	for n, v := range ns.vars {
+		if v.hasTraces() {
+			names = append(names, n)
+		}
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		v := ns.vars[n]
+		delete(ns.vars, n)
+		prefix := ns.name + "::"
+		if ns.parent == nil {
+			prefix = "::"
+		}
+		in.unsetAll(v, prefix+n)
+	}
+	var kids []string
+	for k := range ns.children {
+		kids = append(kids, k)
+	}
+	sort.Strings(kids)
+	for _, k := range kids {
+		in.unsetNSVars(ns.children[k])
+	}
+}
+
 func (in *Interp) deleteNS(ns *namespace) {
+	in.unsetNSVars(ns)
 	if ns.parent == nil {
 		// The global namespace goes with everything in it.
 		for _, ch := range ns.children {
