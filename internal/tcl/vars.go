@@ -407,6 +407,10 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 	if cc != nil {
 		f.oo = cc
 		f.ns = cc.obj.ns
+		if cc.name == "<constructor>" && strings.Contains(c.Args[0], " ") {
+			// "info level" shows the creating command as separate words.
+			f.args = append(strings.Fields(c.Args[0]), c.Args[1:]...)
+		}
 		if pc := in.cur.oo; pc != nil && pc != cc && cc.idx > 0 && pc.obj == cc.obj && pc.name == cc.name && in.cur.caller != nil {
 			// A method reached through next runs for the same caller.
 			f.caller = in.cur.caller
