@@ -662,7 +662,7 @@ func (in *Interp) appendCommand(e *Exception, text string) {
 	// Code that traces ::errorInfo expects it written as the error unwinds.
 	if v, ok := in.globalNS.vars["errorInfo"]; ok && v.hasTraces() && !v.isArray {
 		v.val, v.defined = e.ErrorInfo, true
-		_ = in.runTraces(v, "errorInfo", "", false, "write", "can't set \"errorInfo\"")
+		_ = in.runTraces(v, "::errorInfo", "", false, "write", "can't set \"errorInfo\"")
 	}
 }
 
