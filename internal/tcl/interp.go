@@ -865,9 +865,17 @@ func (in *Interp) invoke(c *Call) (string, error) {
 		return "", err
 	}
 	if cmd.dead {
-		e := errorf("invalid command name %q", name)
-		e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
-		return "", e
+		// The trace deleted the command: run whatever the name means now.
+		nc, _, ok := in.findCmd(name)
+		if ok {
+			nc = in.followImport(nc)
+		}
+		if !ok || nc == nil || nc.dead {
+			e := errorf("invalid command name %q", name)
+			e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
+			return "", e
+		}
+		return in.dispatch(nc, c)
 	}
 	hasStep := false
 	for _, t := range etr {

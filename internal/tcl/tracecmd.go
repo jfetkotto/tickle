@@ -103,7 +103,14 @@ func traceText(s string) string {
 // step forms) for the command line words. For leave the code and result are
 // passed too. An error from a trace is returned.
 func (in *Interp) runExecTraces(list []*execTrace, op string, words []string, code Code, result string) error {
-	for _, t := range append([]*execTrace(nil), list...) {
+	ordered := append([]*execTrace(nil), list...)
+	if strings.HasPrefix(op, "leave") {
+		// Leave traces run in the order they were added.
+		for i, j := 0, len(ordered)-1; i < j; i, j = i+1, j-1 {
+			ordered[i], ordered[j] = ordered[j], ordered[i]
+		}
+	}
+	for _, t := range ordered {
 		if !t.has(op) || t.active || t.gone {
 			continue
 		}
