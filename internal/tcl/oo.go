@@ -418,8 +418,17 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 // inFilter reports whether a filter is running, as methods it calls are not
 // filtered themselves.
 func (in *Interp) inFilter() bool {
-	cc := in.curOOCall()
-	return cc != nil && cc.idx < cc.nfilters
+	for f := in.cur; f != nil; f = f.caller {
+		if cc := f.oo; cc != nil {
+			if cc.idx < cc.nfilters {
+				return true
+			}
+			if cc.nfilters > 0 {
+				return false
+			}
+		}
+	}
+	return false
 }
 
 func (in *Interp) curOOCall() *ooCall {
