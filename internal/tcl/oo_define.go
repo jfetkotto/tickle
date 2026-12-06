@@ -183,39 +183,6 @@ func (in *Interp) registerOODefine() {
 			}
 			return "", nil
 		})
-		reg(ns, "variable", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
-			return in.ooDefVariable(d, c.Args[1:], false)
-		})
-		reg(ns, "mixin", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
-			var ms []*ooClass
-			for _, n := range c.Args[1:] {
-				cl, err := in.ooFindClass(n)
-				if err != nil {
-					return "", err
-				}
-				ms = append(ms, cl)
-			}
-			if d.cls != nil {
-				for _, m := range d.cls.mixins {
-					m.mixinOf = removeClass(m.mixinOf, d.cls)
-				}
-				d.cls.mixins = ms
-				for _, m := range ms {
-					m.mixinOf = append(m.mixinOf, d.cls)
-				}
-			} else {
-				d.obj.mixins = ms
-			}
-			return "", nil
-		})
-		reg(ns, "filter", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
-			if d.cls != nil {
-				d.cls.filters = append([]string(nil), c.Args[1:]...)
-			} else {
-				d.obj.filters = append([]string(nil), c.Args[1:]...)
-			}
-			return "", nil
-		})
 	}
 	// Class definition only.
 	reg(st.defNS, "constructor", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
@@ -238,32 +205,6 @@ func (in *Interp) registerOODefine() {
 			return "", err
 		}
 		d.cls.dtor = &ooMethod{name: "<destructor>", proc: p, owner: d.cls, kind: "destructor"}
-		return "", nil
-	})
-	reg(st.defNS, "superclass", false, func(in *Interp, d *ooDef, c *Call) (string, error) {
-		var sup []*ooClass
-		for _, n := range c.Args[1:] {
-			cl, err := in.ooFindClass(n)
-			if err != nil {
-				return "", err
-			}
-			for _, x := range expandClass(cl) {
-				if x == d.cls {
-					return "", ooErr("TCL OO CIRCULARITY", "attempt to form circular dependency graph")
-				}
-			}
-			sup = append(sup, cl)
-		}
-		if len(sup) == 0 && d.cls != in.oo.object {
-			sup = []*ooClass{in.oo.object}
-		}
-		for _, s := range d.cls.supers {
-			s.subs = removeClass(s.subs, d.cls)
-		}
-		d.cls.supers = sup
-		for _, s := range sup {
-			s.subs = append(s.subs, d.cls)
-		}
 		return "", nil
 	})
 	reg(st.defNS, "initialise", false, func(in *Interp, d *ooDef, c *Call) (string, error) {

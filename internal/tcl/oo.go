@@ -35,6 +35,8 @@ type ooClass struct {
 	privVars  []string
 	mixins    []*ooClass
 	mixinOf   []*ooClass
+	mixinObjs []*ooObject // objects with this class as a mixin
+	slot      bool
 	filters   []string
 	instances []*ooObject
 }
@@ -72,6 +74,7 @@ type ooState struct {
 	object  *ooClass
 	class   *ooClass
 	helpers *namespace
+	slot    *ooClass
 	defNS   *namespace
 	objNS   *namespace
 	def     []*ooDef
@@ -115,10 +118,10 @@ func expandClass(c *ooClass) []*ooClass {
 	var raw []*ooClass
 	var walk func(c *ooClass)
 	walk = func(c *ooClass) {
-		raw = append(raw, c)
 		for _, m := range c.mixins {
 			walk(m)
 		}
+		raw = append(raw, c)
 		for _, s := range c.supers {
 			walk(s)
 		}
@@ -316,9 +319,21 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 				_ = in.ooDestroy(inst, false)
 			}
 		}
+		for _, m := range append([]*ooClass(nil), o.cls.mixinOf...) {
+			_ = in.ooDestroy(m.obj, false)
+		}
+		for _, m := range append([]*ooObject(nil), o.cls.mixinObjs...) {
+			_ = in.ooDestroy(m, false)
+		}
 		for _, s := range o.cls.supers {
 			s.subs = removeClass(s.subs, o.cls)
 		}
+		for _, m := range o.cls.mixins {
+			m.mixinOf = removeClass(m.mixinOf, o.cls)
+		}
+	}
+	for _, m := range o.mixins {
+		m.mixinObjs = removeObj(m.mixinObjs, o)
 	}
 	if o.class != nil {
 		o.class.instances = removeObj(o.class.instances, o)
@@ -370,6 +385,10 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 		return "", errorf("invalid command name %q", c.Args[0])
 	}
 	if len(c.Args) < 2 {
+		if o.isSlot(in) {
+			cc := &ooCall{obj: o, chain: o.methodChain("unknown"), name: "unknown", typed: c.Args[0]}
+			return in.ooRun(cc, nil)
+		}
 		return "", wrongArgs(c.Args[0] + " method ?arg ...?")
 	}
 	name, args := c.Args[1], c.Args[2:]
@@ -577,6 +596,7 @@ func (in *Interp) registerOO() {
 	in.Register("oo::define", cmdOODefine)
 	in.Register("oo::objdefine", cmdOOObjdefine)
 	in.Register("oo::copy", cmdOOCopy)
+	in.registerOOSlots()
 	in.Register("oo::DelegateName", func(in *Interp, c *Call) (string, error) {
 		return c.Args[1] + ":: oo ::delegate", nil
 	})
@@ -732,4 +752,13 @@ func (in *Interp) ooCreateClass(meta *ooClass, name, nsName string, args []strin
 		}
 	}
 	return o.name, nil
+}
+
+func (o *ooObject) isSlot(in *Interp) bool {
+	for _, c := range o.classChainOf() {
+		if c == in.oo.slot {
+			return true
+		}
+	}
+	return false
 }
