@@ -282,13 +282,13 @@ func (in *Interp) newChild(name string, safe bool) *Interp {
 		words := append([]string{"interp", sub}, JoinList([]string{name}))
 		if sub == "alias" && len(c.Args) >= 4 {
 			// "$child alias src target ?arg ...?": the target is in the parent.
-			return in.Call(append(append(words, c.Args[2], ""), c.Args[3:]...)...)
+			return cmdInterp(in, &Call{Args: append(append(words, c.Args[2], ""), c.Args[3:]...)})
 		}
 		if sub == "eval" || sub == "alias" || sub == "aliases" || sub == "hide" || sub == "expose" || sub == "hidden" ||
 			sub == "invokehidden" || sub == "issafe" || sub == "marktrusted" || sub == "limit" || sub == "bgerror" || sub == "recursionlimit" {
 			// "$child sub args" is "interp sub $child args", with the
 			// path relative to the parent that owns the command.
-			return in.Call(append(words, c.Args[2:]...)...)
+			return cmdInterp(in, &Call{Args: append(words, c.Args[2:]...)})
 		}
 		return "", errorf("bad option %q: must be alias, aliases, bgerror, eval, expose, hide, hidden, invokehidden, issafe, limit, marktrusted, or recursionlimit", sub)
 	}}

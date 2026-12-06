@@ -29,7 +29,7 @@ lrepeat.test 8
 lreplace.test 3579
 lsearch.test 163
 lset.test 3
-namespace.test 278
+namespace.test 283
 parse.test 74
 proc-old.test 64
 proc.test 23

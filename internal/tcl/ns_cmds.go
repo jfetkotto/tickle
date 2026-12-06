@@ -377,6 +377,17 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 // deleteNS removes a namespace with its commands, variables and children.
 func (in *Interp) deleteNS(ns *namespace) {
 	if ns.parent == nil {
+		// The global namespace goes with everything in it.
+		for _, ch := range ns.children {
+			in.deleteNS(ch)
+		}
+		for k, cmd := range in.cmds {
+			delete(in.cmds, k)
+			in.fireCommandTraces(cmd, k, "", "delete")
+		}
+		for n := range ns.vars {
+			delete(ns.vars, n)
+		}
 		return
 	}
 	var mark func(n *namespace)

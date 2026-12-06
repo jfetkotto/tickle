@@ -201,6 +201,9 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 	if t.setup != "" {
 		if _, err := run(t.setup, t.setupIdx); err != nil {
 			s.fail(t, "setup failed: "+err.Error())
+			if t.cleanup != "" {
+				_, _ = run(t.cleanup, t.cleanupIdx)
+			}
 			return "", nil
 		}
 	}
