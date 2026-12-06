@@ -1423,6 +1423,12 @@ func pick(a []num, dir int) val {
 // tcl::mathfunc::NAME, as Tcl does.
 func registerMathCommands(in *Interp) {
 	registerMathOps(in)
+	if ns := in.globalNS.walk([]string{"tcl", "mathop"}, true); ns != nil {
+		ns.exports = []string{"*"}
+	}
+	if ns := in.globalNS.walk([]string{"tcl", "mathfunc"}, true); ns != nil {
+		ns.exports = []string{"*"}
+	}
 	for name := range mathFuncs {
 		name := name
 		in.Register("tcl::mathfunc::"+name, func(in *Interp, c *Call) (string, error) {

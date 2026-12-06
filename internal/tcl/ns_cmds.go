@@ -81,6 +81,9 @@ func cmdNamespace(in *Interp, c *Call) (string, error) {
 		if len(a) < 2 {
 			return "", nsWrong(sub, "name arg ?arg...?")
 		}
+		if a[0] == "" && in.cur.ns != in.globalNS {
+			return "", errorf("can't create namespace %q: only global namespace can have empty name", "")
+		}
 		ns := in.findNS(a[0], false)
 		if ns == nil || ns.dead {
 			ns = in.findNS(a[0], true)
@@ -368,9 +371,7 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 	if !ok {
 		return "", nil
 	}
-	if cmd.origin != "" {
-		return "::" + in.realKey(cmd.origin), nil
-	}
+	_ = cmd
 	return "::" + key, nil
 }
 
@@ -957,10 +958,14 @@ func (in *Interp) ensembleCall(d *ensembleDef, c *Call) (string, error) {
 						ne.ErrorCode = "TCL ENSEMBLE UNKNOWN_RESULT"
 						return "", ne
 					}
+					if e, ok := err.(*Exception); ok && e.Code == CodeError {
+						addContext(e, "ensemble unknown subcommand handler")
+					}
 					return "", err
 				}
 				l, err := SplitList(r)
 				if err != nil {
+					addContext(err, "ensemble unknown subcommand handler")
 					return "", err
 				}
 				if len(l) > 0 {
