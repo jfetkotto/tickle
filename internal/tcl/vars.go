@@ -436,8 +436,8 @@ func (in *Interp) callProcBody(p *procDef, c *Call) (string, error) {
 	}
 	defer func() {
 		in.tailOut = f.tail
-		in.unsetLocals(f)
 		in.cur = saved
+		in.unsetLocals(f)
 		in.execFrame, in.execProc, in.execLambda = sf, sp, sl
 	}()
 	defer in.pushFrame(typ, file)()

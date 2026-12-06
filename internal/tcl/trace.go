@@ -23,6 +23,23 @@ func (t *varTrace) has(op string) bool {
 	return false
 }
 
+// live reports whether t is still attached, as one trace may remove another.
+func (v *variable) live(t *varTrace, idx string, elem bool) bool {
+	for _, x := range v.traces {
+		if x == t {
+			return true
+		}
+	}
+	if elem {
+		for _, x := range v.elemTraces[idx] {
+			if x == t {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (v *variable) hasTraces() bool { return len(v.traces) > 0 || len(v.elemTraces) > 0 }
 
 // collect returns the traces that apply to an access, most recently added
@@ -57,6 +74,9 @@ func (in *Interp) runTraces(v *variable, name, idx string, elem bool, op, prefix
 	v.tracing = true
 	defer func() { v.tracing = false }()
 	for _, t := range list {
+		if !v.live(t, idx, elem) {
+			continue
+		}
 		if err := in.callTrace(t, name, idx, elem, op); err != nil {
 			if e, ok := err.(*Exception); ok && e.Code == CodeError {
 				ne := *e
@@ -192,6 +212,9 @@ func cmdTrace(in *Interp, c *Call) (string, error) {
 	switch sub {
 	case "add", "remove", "info":
 		if len(a) < 1 {
+			if sub == "info" {
+				return "", wrongArgs("trace info type name")
+			}
 			return "", wrongArgs("trace " + sub + " type ?arg ...?")
 		}
 		kind, err := matchWord(a[0], []string{"execution", "command", "variable"}, "option", true)
@@ -238,6 +261,8 @@ func (in *Interp) traceChange(add bool, kind, name string, ops []string, cmd str
 		if elem {
 			if add && !v.isArray && !v.defined {
 				v.isArray, v.arr = true, map[string]string{}
+			} else if !v.isArray {
+				return errorf("can't trace %q: variable isn't array", name)
 			}
 			if v.elemTraces == nil {
 				v.elemTraces = map[string][]*varTrace{}
