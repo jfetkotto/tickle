@@ -652,6 +652,9 @@ func cmdTry(in *Interp, c *Call) (string, error) {
 		addContext(err, "%q body line %d", c.Args[0], e.Line)
 	}
 	code, val, opts := exceptionInfo(r, err)
+	if err == nil {
+		opts = append(opts, in.okExtra...)
+	}
 	result, rerr := r, err
 	found := false
 	for k, h := range hs {

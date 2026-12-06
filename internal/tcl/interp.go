@@ -37,6 +37,8 @@ type Exception struct {
 	Level      int
 	ErrorCode  string
 	ErrorInfo  string
+	// HasCode is set when ErrorCode was given, even if empty.
+	HasCode bool
 	// Extra holds further option pairs given to return.
 	Extra []string
 	// Line is the line, within the innermost script being run, of the command
@@ -159,6 +161,10 @@ type param struct {
 
 // Interp is a Tcl interpreter. It is not safe for concurrent use.
 type Interp struct {
+	// okExtra holds the extra options of a return that completed normally,
+	// for catch and try to report.
+	okExtra []string
+
 	// unit identifies the compiled unit being run (a procedure body, or the
 	// script of eval, uplevel and the like), and unitBase the line it started
 	// on. Error traces record each failing command once per unit.
@@ -570,6 +576,7 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 		return "", err
 	}
 	in.noteCommand(cmd.Text, cmd.Pos.Line)
+	in.okExtra = nil
 	args := make([]string, 0, len(cmd.Words))
 	expanded := false
 	for _, w := range cmd.Words {

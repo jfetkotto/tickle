@@ -28,13 +28,14 @@ type shim struct {
 	in          *tcl.Interp
 	res         *Result
 	constraints map[string]bool
+	custom      map[string]string
 }
 
 // RunTclFile evaluates a Tcl test file and returns how its tests fared.
 func RunTclFile(name, text string) *Result {
 	res := &Result{}
 	in := tcl.New(tcl.Options{File: "/tcl/tests/" + name, MaxSteps: 50_000_000, Resolver: dirResolver{"testdata/tcl"}})
-	s := &shim{in: in, res: res, constraints: map[string]bool{
+	s := &shim{in: in, res: res, custom: map[string]string{}, constraints: map[string]bool{
 		"unix": true, "unixOrWin": true, "notWin": true, "tempNotWin": true,
 		"singleTestInterp": true, "notRoot": true, "knownBug": false,
 	}}
@@ -86,7 +87,13 @@ func (s *shim) install() {
 		return "", fmt.Errorf("interp: unsupported in the test shim")
 	})
 	reg("loadTestedCommands", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
-	reg("customMatch", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })
+	reg("customMatch", func(_ *tcl.Interp, c *tcl.Call) (string, error) {
+		if len(c.Args) != 3 {
+			return "", fmt.Errorf("wrong # args: should be \"customMatch mode script\"")
+		}
+		s.custom[c.Args[1]] = c.Args[2]
+		return "", nil
+	})
 	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
 	// Test files start with "package require tcltest" and import its commands.
 	in.Register("package", func(in *tcl.Interp, c *tcl.Call) (string, error) { return "", nil })
@@ -234,6 +241,10 @@ func (s *shim) matches(t testSpec, got string) bool {
 	case "regexp":
 		r, err := s.in.Call("regexp", t.result, got)
 		return err == nil && r == "1"
+	}
+	if script, ok := s.custom[t.match]; ok {
+		r, err := s.in.Eval(script + " " + tcl.QuoteElement(t.result, false) + " " + tcl.QuoteElement(got, false))
+		return err == nil && (r == "1" || r == "true")
 	}
 	return got == t.result
 }

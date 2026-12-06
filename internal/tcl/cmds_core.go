@@ -353,7 +353,7 @@ func parseCode(s string) (Code, bool) {
 		return CodeContinue, true
 	}
 	n, ok := parseNumber(s)
-	if !ok || !n.isInt() || !n.big().IsInt64() {
+	if !ok || !n.isInt() || !n.big().IsInt64() || n.big().Int64() != int64(int32(n.big().Int64())) {
 		return 0, false
 	}
 	return Code(n.big().Int64()), true
@@ -381,7 +381,7 @@ func cmdReturn(in *Interp, c *Call) (string, error) {
 			}
 			e.Level = int(n)
 		case "-errorcode":
-			e.ErrorCode = v
+			e.ErrorCode, e.HasCode = v, true
 		case "-errorinfo":
 			e.ErrorInfo = v
 		default:
@@ -415,13 +415,25 @@ func cmdReturn(in *Interp, c *Call) (string, error) {
 	if e.Level == 0 {
 		switch e.ReturnCode {
 		case CodeOK:
+			in.okExtra = e.Extra
 			return e.Value, nil
 		case CodeError:
-			return "", &Exception{Code: CodeError, Value: e.Value, ErrorCode: orNone(e.ErrorCode), ErrorInfo: e.ErrorInfo, Extra: e.Extra}
+			ne := &Exception{Code: CodeError, Value: e.Value, ErrorCode: e.codeOrNone(), HasCode: true, Extra: e.Extra}
+			if e.ErrorInfo != "" {
+				ne.setInfo(e.ErrorInfo)
+			}
+			return "", ne
 		}
 		return "", &Exception{Code: e.ReturnCode, Value: e.Value, Extra: e.Extra}
 	}
 	return "", e
+}
+
+func (e *Exception) codeOrNone() string {
+	if e.ErrorCode == "" && !e.HasCode {
+		return "NONE"
+	}
+	return e.ErrorCode
 }
 
 func orNone(s string) string {
@@ -440,7 +452,7 @@ func cmdError(in *Interp, c *Call) (string, error) {
 		e.setInfo(c.Args[2])
 	}
 	if len(c.Args) > 3 {
-		e.ErrorCode = c.Args[3]
+		e.ErrorCode, e.HasCode = c.Args[3], true
 	}
 	return "", e
 }
@@ -453,6 +465,9 @@ func cmdCatch(in *Interp, c *Call) (string, error) {
 	r, err := in.evalBody(c, 1)
 	in.cur, in.depth, in.call = savedCur, savedDepth, savedCall
 	code, r, opts := exceptionInfo(r, err)
+	if err == nil {
+		opts = append(opts, in.okExtra...)
+	}
 	if code == CodeError {
 		in.setErrorGlobals(r, opts)
 	}
@@ -735,11 +750,11 @@ func exceptionInfo(r string, err error) (Code, string, []string) {
 		if info == "" {
 			info = e.Value
 		}
-		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", orNone(e.ErrorCode), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
+		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", e.codeOrNone(), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
 	case CodeReturn:
 		opts := []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
 		if e.ReturnCode == CodeError {
-			opts = append(opts, "-errorcode", orNone(e.ErrorCode))
+			opts = append(opts, "-errorcode", e.codeOrNone())
 		}
 		return CodeReturn, e.Value, append(opts, e.Extra...)
 	}
