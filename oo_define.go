@@ -158,8 +158,6 @@ func (in *Interp) registerOODefine() {
 			return fn(in, d, c)
 		}}
 	}
-	private := false
-	_ = private
 	for _, isObj := range []bool{false, true} {
 		ns := st.defNS
 		if isObj {
@@ -167,13 +165,13 @@ func (in *Interp) registerOODefine() {
 		}
 		obj := isObj
 		reg(ns, "method", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
-			return in.ooDefMethod(d, c, false)
+			return in.ooDefMethod(d, c)
 		})
 		reg(ns, "forward", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			if len(c.Args) < 3 {
 				return "", d.wrong("forward name cmdName ?arg ...?")
 			}
-			in.ooAddMethod(d, &ooMethod{name: c.Args[1], forward: append([]string(nil), c.Args[2:]...), public: ooVisibleByName(c.Args[1]) && !d.priv, private: d.priv, kind: "forward"})
+			in.ooAddMethod(d, &ooMethod{name: c.Args[1], forward: append([]string(nil), c.Args[2:]...), public: ooVisibleByName(c.Args[1]), kind: "forward"})
 			return "", nil
 		})
 		reg(ns, "export", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
@@ -240,7 +238,7 @@ func (in *Interp) registerOODefine() {
 		if len(c.Args) < 2 {
 			return d.obj.name, nil
 		}
-		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix, selfDef: true, priv: d.priv, ns: d.ns}
+		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix, selfDef: true, ns: d.ns}
 		if len(c.Args) == 2 {
 			return in.ooDefineScript(sub, c.Args[1])
 		}
@@ -320,39 +318,21 @@ func (in *Interp) ooAddMethod(d *ooDef, m *ooMethod) {
 	in.ooMethods(d)[m.name] = m
 }
 
-func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
+func (in *Interp) ooDefMethod(d *ooDef, c *Call) (string, error) {
 	// c.Args is: method name ?flag? args body.
 	a := c.Args[1:]
 	if len(a) != 3 {
 		return "", d.wrong("method name args body")
 	}
-	private = private || d.priv
-	pub, priv := ooVisibleByName(a[0]), private
-	argIdx := 1
-	if len(a) == 4 {
-		switch a[1] {
-		case "-export":
-			pub, priv = true, false
-		case "-unexport":
-			pub, priv = false, false
-		case "-private":
-			pub, priv = false, true
-		default:
-			return "", ooErr("TCL LOOKUP INDEX flag", "bad export flag %q: must be -export, -private, or -unexport", a[1])
-		}
-		argIdx = 2
-	} else if priv {
-		pub = false
-	}
-	p, err := in.newMethodProc(a[0], a[argIdx], a[argIdx+1], c, argIdx+2, 1)
+	p, err := in.newMethodProc(a[0], a[1], a[2], c, 3, 1)
 	if err != nil {
 		return "", err
 	}
-	in.ooAddMethod(d, &ooMethod{name: a[0], proc: p, public: pub && !priv, private: priv, kind: "method"})
+	in.ooAddMethod(d, &ooMethod{name: a[0], proc: p, public: ooVisibleByName(a[0]), kind: "method"})
 	return "", nil
 }
 
-func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string, error) {
+func (in *Interp) ooDefVariable(d *ooDef, names []string) (string, error) {
 	for _, n := range names {
 		if strings.Contains(n, "::") {
 			return "", errorf("invalid declared variable name %q: must not contain namespace separators", n)
@@ -361,7 +341,6 @@ func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string,
 			return "", errorf("invalid declared variable name %q: must not refer to an array element", n)
 		}
 	}
-	private = private || d.priv
 	var uniq []string
 	seen := map[string]bool{}
 	for _, n := range names {
@@ -371,14 +350,9 @@ func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string,
 		}
 	}
 	names = uniq
-	switch {
-	case d.cls != nil && private:
-		d.cls.privVars = names
-	case d.cls != nil:
+	if d.cls != nil {
 		d.cls.vars = names
-	case private:
-		d.obj.privVars = names
-	default:
+	} else {
 		d.obj.vars = names
 	}
 	return "", nil
@@ -413,7 +387,6 @@ func (in *Interp) ooExport(d *ooDef, names []string, on bool) (string, error) {
 			ms[n] = m
 		}
 		m.public = on
-		m.private = false
 	}
 	return "", nil
 }
@@ -828,9 +801,6 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 		}
 		return JoinList(o.listMethods(all, scopes)), nil
 	case "variables":
-		if len(a) > 1 && a[1] == "-private" {
-			return JoinList(o.privVars), nil
-		}
 		return JoinList(o.vars), nil
 	case "vars":
 		var out []string
@@ -950,9 +920,6 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 		}
 		return JoinList(out), nil
 	case "variables":
-		if len(a) > 1 && a[1] == "-private" {
-			return JoinList(cl.privVars), nil
-		}
 		return JoinList(cl.vars), nil
 	case "constructor":
 		if cl.ctor == nil {
@@ -993,13 +960,10 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 const (
 	scopePublic = iota
 	scopeUnexported
-	scopePrivate
 )
 
 func (m *ooMethod) scope() int {
 	switch {
-	case m.private:
-		return scopePrivate
 	case m.public:
 		return scopePublic
 	}
@@ -1007,7 +971,7 @@ func (m *ooMethod) scope() int {
 }
 
 // ooMethodOptions reads the options of "info object methods" and
-// "info class methods": -all, -private and -scope.
+// "info class methods": -all, -localprivate and -private.
 func ooMethodOptions(opts []string) (all bool, scopes map[int]bool, err error) {
 	scopes = map[int]bool{scopePublic: true}
 	for i := 0; i < len(opts); i++ {
@@ -1016,25 +980,10 @@ func ooMethodOptions(opts []string) (all bool, scopes map[int]bool, err error) {
 			all = true
 		case "-private":
 			scopes = map[int]bool{scopePublic: true, scopeUnexported: true}
-		case "-scope":
-			if i+1 >= len(opts) {
-				return false, nil, errorf("missing argument to -scope")
-			}
-			i++
-			s, e := ensembleSub(opts[i], []string{"private", "public", "unexported"})
-			if e != nil {
-				return false, nil, ooErr("TCL LOOKUP INDEX scope", "bad scope %q: must be private, public, or unexported", opts[i])
-			}
-			switch s {
-			case "public":
-				scopes = map[int]bool{scopePublic: true}
-			case "unexported":
-				scopes = map[int]bool{scopeUnexported: true}
-			case "private":
-				scopes = map[int]bool{scopePrivate: true}
-			}
+		case "-localprivate":
+			// Private methods cannot be declared, so there are none to add.
 		default:
-			return false, nil, ooErr("TCL LOOKUP INDEX option", "bad option %q: must be -all, -private, or -scope", opts[i])
+			return false, nil, ooErr("TCL LOOKUP INDEX option", "bad option %q: must be -all, -localprivate, or -private", opts[i])
 		}
 	}
 	return all, scopes, nil

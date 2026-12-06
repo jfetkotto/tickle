@@ -135,18 +135,13 @@ func (in *Interp) registerOOSlots() {
 		}}
 	variable := &ooSlotImpl{name: "variable",
 		get: func(in *Interp, d *ooDef) []string {
-			switch {
-			case d.cls != nil && d.priv:
-				return append([]string(nil), d.cls.privVars...)
-			case d.cls != nil:
+			if d.cls != nil {
 				return append([]string(nil), d.cls.vars...)
-			case d.priv:
-				return append([]string(nil), d.obj.privVars...)
 			}
 			return append([]string(nil), d.obj.vars...)
 		},
 		set: func(in *Interp, d *ooDef, list []string) error {
-			_, err := in.ooDefVariable(d, list, false)
+			_, err := in.ooDefVariable(d, list)
 			return err
 		}}
 	super := &ooSlotImpl{name: "superclass", class: true, resolver: true,
