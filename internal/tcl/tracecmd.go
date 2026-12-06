@@ -120,7 +120,10 @@ func (in *Interp) runExecTraces(list []*execTrace, op string, words []string, co
 		}
 		args = append(args, op)
 		t.active = true
+		savedSteps := in.stepTraces
+		in.stepTraces = nil
 		_, err := in.Eval(t.cmd + " " + JoinList(args))
+		in.stepTraces = savedSteps
 		t.active = false
 		if err != nil {
 			if e, ok := err.(*Exception); ok && e.Code == CodeError {
