@@ -14,6 +14,22 @@ func ooVisibleByName(name string) bool {
 
 // ooDefine evaluates a definition script with the define commands available.
 func (in *Interp) ooDefine(d *ooDef, script string) error {
+	_, err := in.ooDefineRun(d, func() (string, error) { return in.Eval(script) })
+	return err
+}
+
+// ooDefineDirect runs one definition command given as words.
+func (in *Interp) ooDefineDirect(d *ooDef, c *Call) error {
+	words := c.Args[2:]
+	call := &Call{Args: words, Cmd: c.Cmd, Pos: c.Pos, expanded: true}
+	if !c.expanded && c.Cmd != nil && len(c.Cmd.Words) > 2 {
+		call.words = c.Cmd.Words[2:]
+	}
+	_, err := in.ooDefineRun(d, func() (string, error) { return in.invoke(call) })
+	return err
+}
+
+func (in *Interp) ooDefineRun(d *ooDef, run func() (string, error)) (string, error) {
 	st := in.oo
 	st.def = append(st.def, d)
 	defer func() { st.def = st.def[:len(st.def)-1] }()
@@ -25,8 +41,7 @@ func (in *Interp) ooDefine(d *ooDef, script string) error {
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
-	_, err := in.Eval(script)
-	return err
+	return run()
 }
 
 func (in *Interp) ooCurDef() (*ooDef, error) {
@@ -61,7 +76,7 @@ func (in *Interp) ooDefineEntry(obj bool, c *Call) (string, error) {
 	if len(c.Args) == 3 {
 		return "", in.ooDefine(d, c.Args[2])
 	}
-	return "", in.ooDefine(d, JoinList(c.Args[2:]))
+	return "", in.ooDefineDirect(d, c)
 }
 
 func cmdOODefine(in *Interp, c *Call) (string, error)    { return in.ooDefineEntry(false, c) }
@@ -336,7 +351,7 @@ func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
 	} else if priv {
 		pub = false
 	}
-	p, err := in.newMethodProc(a[0], a[argIdx], a[argIdx+1], c, argIdx+3, 1)
+	p, err := in.newMethodProc(a[0], a[argIdx], a[argIdx+1], c, argIdx+2, 1)
 	if err != nil {
 		return "", err
 	}
