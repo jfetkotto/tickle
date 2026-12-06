@@ -33,7 +33,7 @@ type shim struct {
 // RunTclFile evaluates a Tcl test file and returns how its tests fared.
 func RunTclFile(name, text string) *Result {
 	res := &Result{}
-	in := tcl.New(tcl.Options{File: name, MaxSteps: 50_000_000, Resolver: dirResolver{"testdata/tcl"}})
+	in := tcl.New(tcl.Options{File: "/tcl/tests/" + name, MaxSteps: 50_000_000, Resolver: dirResolver{"testdata/tcl"}})
 	s := &shim{in: in, res: res, constraints: map[string]bool{
 		"unix": true, "unixOrWin": true, "notWin": true, "tempNotWin": true,
 		"singleTestInterp": true, "notRoot": true, "knownBug": false,
@@ -90,7 +90,7 @@ func (s *shim) install() {
 	reg("testsDirectory", func(*tcl.Interp, *tcl.Call) (string, error) { return ".", nil })
 	// Test files start with "package require tcltest" and import its commands.
 	in.Register("package", func(in *tcl.Interp, c *tcl.Call) (string, error) { return "", nil })
-	_, _ = in.Eval("namespace eval ::tcltest {namespace export *}; namespace import ::tcltest::*")
+	_, _ = in.Eval("namespace eval ::tcltest {namespace export *; proc RunTest {} {}}; namespace import ::tcltest::*")
 }
 
 func (s *shim) testConstraint(in *tcl.Interp, c *tcl.Call) (string, error) {
@@ -131,6 +131,7 @@ func (s *shim) constraintsMet(spec string) bool {
 
 type testSpec struct {
 	name, desc, constraints, setup, body, cleanup, result string
+	setupIdx, bodyIdx, cleanupIdx                         int
 	match                                                 string
 	codes                                                 []int
 	hasResult                                             bool
@@ -150,11 +151,11 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 			case "-constraints":
 				t.constraints = v
 			case "-setup":
-				t.setup = v
+				t.setup, t.setupIdx = v, 3+i+1
 			case "-body":
-				t.body = v
+				t.body, t.bodyIdx = v, 3+i+1
 			case "-cleanup":
-				t.cleanup = v
+				t.cleanup, t.cleanupIdx = v, 3+i+1
 			case "-result":
 				t.result, t.hasResult = v, true
 			case "-match":
@@ -174,10 +175,13 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		switch len(rest) {
 		case 3:
 			t.constraints, t.body, t.result = rest[0], rest[1], rest[2]
+			t.bodyIdx = 3 + 1
 		case 2:
 			t.body, t.result = rest[0], rest[1]
+			t.bodyIdx = 3
 		case 1:
 			t.body = rest[0]
+			t.bodyIdx = 3
 		default:
 			return "", fmt.Errorf("wrong # args: should be \"test name description ?constraints? body result\"")
 		}
@@ -188,12 +192,12 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		return "", nil
 	}
 	if t.setup != "" {
-		if _, err := in.Eval(t.setup); err != nil {
+		if _, err := in.EvalArgAs(c, t.setupIdx, "::tcltest::RunTest"); err != nil {
 			s.fail(t, "setup failed: "+err.Error())
 			return "", nil
 		}
 	}
-	got, err := in.Eval(t.body)
+	got, err := in.EvalArgAs(c, t.bodyIdx, "::tcltest::RunTest")
 	code := 0
 	if err != nil {
 		if e, ok := err.(*tcl.Exception); ok {
@@ -203,7 +207,7 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		}
 	}
 	if t.cleanup != "" {
-		_, _ = in.Eval(t.cleanup)
+		_, _ = in.EvalArgAs(c, t.cleanupIdx, "::tcltest::RunTest")
 	}
 	okCode := false
 	for _, c := range t.codes {

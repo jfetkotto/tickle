@@ -7,8 +7,8 @@ append.test 44
 apply.test 21
 cmdIL.test 155
 concat.test 9
-dict.test 305
-error.test 282
+dict.test 315
+error.test 216
 eval.test 12
 expr-old.test 430
 expr.test 2134
@@ -17,7 +17,7 @@ foreach.test 42
 format.test 220
 if.test 65
 incr.test 69
-info.test 115
+info.test 171
 join.test 9
 lindex.test 45
 linsert.test 28
@@ -42,6 +42,6 @@ string.test 538
 subst.test 27
 switch.test 79
 uplevel.test 46
-upvar.test 34
-var.test 159
+upvar.test 38
+var.test 160
 while.test 46

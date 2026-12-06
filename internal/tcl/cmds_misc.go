@@ -669,7 +669,20 @@ func cmdApply(in *Interp, c *Call) (string, error) {
 	if len(lam) == 3 {
 		ns = in.findNS(lam[2], true)
 	}
-	p := &procDef{name: "apply lambdaExpr", ns: ns, body: lam[1], file: in.file}
+	p := &procDef{name: "apply lambdaExpr", ns: ns, body: lam[1], file: in.file, lambda: c.Args[1]}
+	if w := c.Word(1); w != nil && w.Kind == parse.Braced {
+		if f, ok := in.topSource(); ok {
+			// The lambda text is itself a script of one command, whose second
+			// word is the body, so the body's position is known.
+			ls, ds := parse.ParseAtConts(in.file, c.Args[1], w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+			if len(ds) == 0 && len(ls.Commands) == 1 && len(ls.Commands[0].Words) >= 2 {
+				if bw := ls.Commands[0].Words[1]; bw.Kind == parse.Braced {
+					p.abs, p.file = true, f
+					p.bodyPos, p.conts = bw.InnerPos, bw.Conts
+				}
+			}
+		}
+	}
 	for _, e := range plist {
 		parts, err := SplitList(e)
 		if err != nil || len(parts) == 0 || len(parts) > 2 {

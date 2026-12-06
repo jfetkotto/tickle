@@ -290,7 +290,18 @@ func (in *Interp) callProc(p *procDef, c *Call) (string, error) {
 	}
 	saved := in.cur
 	in.cur = f
-	defer func() { in.unsetLocals(f); in.cur = saved }()
+	sf, sp, sl := in.execFrame, in.execProc, in.execLambda
+	in.execFrame, in.execProc, in.execLambda = f, p, p.lambda
+	typ, file := "proc", ""
+	if p.abs {
+		typ, file = "source", p.file
+	}
+	defer func() {
+		in.unsetLocals(f)
+		in.cur = saved
+		in.execFrame, in.execProc, in.execLambda = sf, sp, sl
+	}()
+	defer in.pushFrame(typ, file)()
 	s, err := in.parseBodyAt(p)
 	if err != nil {
 		return "", err
@@ -356,7 +367,7 @@ func (in *Interp) parseBodyAt(p *procDef) (s *scriptT, err error) {
 	if cs, ok := in.procScripts[p]; ok {
 		return cs, nil
 	}
-	cs, err := in.parseText(p.body, p.file, p.bodyPos.Line, p.bodyPos.Character)
+	cs, err := in.parseTextAt(p.body, p.file, p.bodyPos.Line, p.bodyPos.Character, p.conts)
 	if err != nil {
 		return nil, err
 	}

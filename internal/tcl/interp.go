@@ -138,9 +138,14 @@ type procDef struct {
 	name   string
 	params []param
 	body   string
+	// abs is set when the body is a literal in a script with a known
+	// location; lambda is the lambda expression of an apply.
+	abs    bool
+	lambda string
 	ns     *namespace
 	// body word position, so errors inside point at the right line.
 	bodyPos diag.Position
+	conts   []int
 	file    string
 }
 
@@ -169,6 +174,10 @@ type Interp struct {
 	cmdCount   int
 	scriptFile string
 	errorStack []string
+	cframes    []*cmdFrame
+	execFrame  *frame
+	execProc   *procDef
+	execLambda string
 	call       *Call
 	file       string
 
@@ -208,6 +217,7 @@ func New(opts Options) *Interp {
 	in.globalNS = newNamespace("::", nil)
 	in.global = &frame{vars: in.globalNS.vars, ns: in.globalNS, nsFrame: true}
 	in.cur = in.global
+	in.execFrame = in.global
 	registerCore(in)
 	registerMathCommands(in)
 	for k, v := range map[string]string{
@@ -267,6 +277,7 @@ func (in *Interp) CurrentCall() *Call { return in.call }
 
 // Eval evaluates text as a script in the current frame.
 func (in *Interp) Eval(text string) (string, error) {
+	defer in.pushFrame("eval", "")()
 	s, err := in.parseText(text, in.file, 0, 0)
 	if err != nil {
 		return "", err
@@ -278,7 +289,16 @@ func (in *Interp) Eval(text string) (string, error) {
 // completes normally with its value. A break or continue that escapes is
 // returned as an Exception with that code, as Tcl_Eval reports it.
 func (in *Interp) Run(text string) (string, error) {
-	r, err := in.Eval(text)
+	typ := "eval"
+	if in.file != "" {
+		typ = "source"
+	}
+	defer in.pushFrame(typ, in.file)()
+	s, err := in.parseText(text, in.file, 0, 0)
+	if err != nil {
+		return "", err
+	}
+	r, err := in.evalScriptUnit(s)
 	return in.topLevel(r, err)
 }
 
@@ -311,6 +331,7 @@ func (in *Interp) EvalFile(file, text string) (string, error) {
 	saved := in.file
 	in.file = file
 	defer func() { in.file = saved }()
+	defer in.pushFrame("source", file)()
 	s, err := in.parseText(text, file, 0, 0)
 	if err != nil {
 		return "", err
@@ -325,6 +346,10 @@ func (in *Interp) Result() string { return in.lastResult }
 // problem. Parsed scripts are cached by text when they carry no position
 // offset.
 func (in *Interp) parseText(text, file string, line, char int) (*parse.Script, error) {
+	return in.parseTextAt(text, file, line, char, nil)
+}
+
+func (in *Interp) parseTextAt(text, file string, line, char int, conts []int) (*parse.Script, error) {
 	key := ""
 	cacheable := line == 0 && char == 0 && file == in.file
 	if cacheable {
@@ -333,7 +358,7 @@ func (in *Interp) parseText(text, file string, line, char int) (*parse.Script, e
 			return s, nil
 		}
 	}
-	s, ds := parse.ParseAt(file, text, line, char)
+	s, ds := parse.ParseAtConts(file, text, line, char, conts)
 	if len(ds) > 0 {
 		return nil, in.syntaxError(ds[0])
 	}
@@ -369,7 +394,7 @@ func (in *Interp) scriptFor(c *Call, i int) (*parse.Script, error) {
 		if s, ok := in.scriptCache[w]; ok {
 			return s, nil
 		}
-		s, ds := parse.ParseAt(in.file, text, w.InnerPos.Line, w.InnerPos.Character)
+		s, ds := parse.ParseAtConts(in.file, text, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
 		if len(ds) > 0 {
 			return nil, in.syntaxError(ds[0])
 		}
@@ -385,9 +410,18 @@ func (in *Interp) evalBody(c *Call, i int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if c.inline {
+	lit := false
+	if w := c.Word(i); w != nil && w.Kind == parse.Braced {
+		lit = true
+	}
+	if c.inline && lit {
 		return in.evalScript(s)
 	}
+	typ, file := "eval", ""
+	if f, ok := in.topSource(); ok && lit {
+		typ, file = "source", f
+	}
+	defer in.pushFrame(typ, file)()
 	return in.evalScriptUnit(s)
 }
 
@@ -511,6 +545,7 @@ func (in *Interp) evalCommand(cmd *parse.Command) (string, error) {
 	if err := in.tick(); err != nil {
 		return "", err
 	}
+	in.noteCommand(cmd.Text, cmd.Pos.Line)
 	args := make([]string, 0, len(cmd.Words))
 	expanded := false
 	for _, w := range cmd.Words {

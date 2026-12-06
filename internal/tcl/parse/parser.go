@@ -20,7 +20,14 @@ func Parse(file, text string) (*Script, []diag.Diagnostic) {
 // UTF-16 column of file, such as the body of a braced word (use
 // Word.InnerPos). Positions in the result are in file coordinates.
 func ParseAt(file, text string, line, character int) (s *Script, ds []diag.Diagnostic) {
-	p := &parser{file: file, src: text, baseLine: line, baseChar: character}
+	return ParseAtConts(file, text, line, character, nil)
+}
+
+// ParseAtConts is ParseAt for the text of a braced word whose backslash-newlines
+// were collapsed to spaces at the offsets conts (Word.Conts): each one counts
+// as a line break for the positions that come after it.
+func ParseAtConts(file, text string, line, character int, conts []int) (s *Script, ds []diag.Diagnostic) {
+	p := &parser{file: file, src: text, baseLine: line, baseChar: character, conts: conts}
 	p.lineStarts = append(p.lineStarts, 0)
 	for i := 0; i < len(text); i++ {
 		if text[i] == '\n' {
@@ -44,6 +51,7 @@ func ParseAt(file, text string, line, character int) (s *Script, ds []diag.Diagn
 }
 
 type parser struct {
+	conts      []int
 	file       string
 	src        string
 	pos        int
@@ -73,6 +81,9 @@ func (p *parser) lineCol(off int) (int, int) {
 	i := sort.Search(len(p.lineStarts), func(i int) bool { return p.lineStarts[i] > off }) - 1
 	col := utf16.Len(p.src[p.lineStarts[i]:off])
 	line := i + p.baseLine
+	if len(p.conts) > 0 {
+		line += sort.SearchInts(p.conts, off)
+	}
 	if i == 0 {
 		col += p.baseChar
 	}
@@ -253,6 +264,7 @@ func (p *parser) braced(w *Word, inBracket bool) {
 		case '\\':
 			if p.pos+1 < len(p.src) {
 				if p.src[p.pos+1] == '\n' {
+					w.Conts = append(w.Conts, sb.Len())
 					sb.WriteByte(' ')
 					p.pos += 2
 					for !p.eof() && (p.src[p.pos] == ' ' || p.src[p.pos] == '\t') {

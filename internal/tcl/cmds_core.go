@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/jfetkotto/upfparse/internal/tcl/parse"
 )
 
 func wrongArgs(usage string) error {
@@ -479,7 +481,10 @@ func cmdProc(in *Interp, c *Call) (string, error) {
 	key, ns := in.defineKey(c.Args[1])
 	p := &procDef{name: key, ns: ns, body: c.Args[3], file: in.file}
 	if w := c.Word(3); w != nil && w.InnerPos.Line >= 0 {
-		p.bodyPos = w.InnerPos
+		p.bodyPos, p.conts = w.InnerPos, w.Conts
+		if f, ok := in.topSource(); ok && w.Kind == parse.Braced {
+			p.abs, p.file = true, f
+		}
 	}
 	for _, e := range plist {
 		parts, err := SplitList(e)
@@ -590,7 +595,13 @@ func cmdUplevel(in *Interp, c *Call) (string, error) {
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
-	r, err := in.Eval(concatArgs(args))
+	var r string
+	var err error
+	if len(args) == 1 {
+		r, err = in.evalBody(c, len(c.Args)-1)
+	} else {
+		r, err = in.Eval(concatArgs(args))
+	}
 	if err != nil {
 		if e, ok := err.(*Exception); ok && e.Code == CodeError {
 			addContext(err, `"uplevel" body line %d`, e.Line)
@@ -617,11 +628,13 @@ func cmdEval(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("eval arg ?arg ...?")
 	}
-	text := c.Args[1]
-	if len(c.Args) > 2 {
-		text = concatArgs(c.Args[1:])
+	var r string
+	var err error
+	if len(c.Args) == 2 {
+		r, err = in.evalBody(c, 1)
+	} else {
+		r, err = in.Eval(concatArgs(c.Args[1:]))
 	}
-	r, err := in.Eval(text)
 	if e, ok := err.(*Exception); ok && e.Code == CodeError {
 		addContext(err, `"eval" body line %d`, e.Line)
 	}

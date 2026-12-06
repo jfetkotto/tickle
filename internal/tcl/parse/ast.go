@@ -66,6 +66,10 @@ type Word struct {
 	// InnerPos is where the contents of a braced or quoted word start (after
 	// the opening delimiter), for parsing the contents as a script.
 	InnerPos diag.Position
+	// Conts are the offsets in a braced word's text where a backslash-newline
+	// was turned into a space, so that lines can still be counted when the
+	// text is parsed on its own (see ParseAtConts).
+	Conts []int
 }
 
 // Literal returns the word's text and true when the word has no variable or
