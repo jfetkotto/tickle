@@ -3,6 +3,7 @@ package tickle
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,8 +75,15 @@ func reOptions(args []string, names []string, usage string) (opts map[string]boo
 	opts = map[string]bool{}
 	start = "0"
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		sw, e := matchWord(args[0], names, "option", true)
-		if e != nil {
+		// Tcl 8.6 takes these options exactly, except that -nocase may be
+		// abbreviated.
+		sw := args[0]
+		if len(sw) >= 2 && strings.HasPrefix("-nocase", sw) && slices.Contains(names, "-about") {
+			sw = "-nocase"
+		}
+		if !slices.Contains(names, sw) {
+			e := errorf("bad option %q: must be %s", args[0], joinOr(names))
+			e.ErrorCode = "TCL LOOKUP INDEX option"
 			return nil, f, "", "", nil, e
 		}
 		args = args[1:]

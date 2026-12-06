@@ -3,7 +3,7 @@ package tickle
 import (
 	"fmt"
 	"io"
-	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -599,16 +599,14 @@ func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
 	if spec == "" {
 		return nil, false, nil
 	}
+	// Tcl 8.6 reads levels as a C int, so wider values wrap around.
 	intOf := func(s string) (int, bool) {
 		n, ok := parseNumber(s)
-		if !ok || !n.isInt() || !n.big().IsInt64() {
+		if !ok || !n.isInt() {
 			return 0, false
 		}
-		v := n.big().Int64()
-		if v < math.MinInt32 || v > math.MaxInt32 {
-			return 0, false
-		}
-		return int(v), true
+		m := new(big.Int).And(n.big(), big.NewInt(0xffffffff))
+		return int(int32(uint32(m.Uint64()))), true
 	}
 	switch {
 	case spec[0] == '#':
@@ -622,12 +620,10 @@ func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
 			}
 		}
 		return nil, true, bad
-	case spec[0] >= '0' && spec[0] <= '9', spec[0] == '-' && len(spec) > 1 && spec[1] >= '0' && spec[1] <= '9':
+	case spec[0] >= '0' && spec[0] <= '9' || spec[0] == '-':
 		n, ok := intOf(spec)
-		if !ok {
-			if pn, isNum := parseNumber(spec); !isNum || !pn.isInt() {
-				return nil, false, nil
-			}
+		if spec[0] == '-' && (!ok || n < 0) {
+			return nil, false, nil
 		}
 		if !ok || n < 0 {
 			return nil, true, bad
@@ -822,7 +818,7 @@ func cmdPuts(in *Interp, c *Call) (string, error) {
 		nl, args = false, args[1:]
 	}
 	if len(args) < 1 || len(args) > 2 {
-		return "", wrongArgs("puts ?-nonewline? ?channel? string")
+		return "", wrongArgs("puts ?-nonewline? ?channelId? string")
 	}
 	var w io.Writer = in.opts.Stdout
 	text := args[len(args)-1]
