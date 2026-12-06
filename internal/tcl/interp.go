@@ -801,10 +801,15 @@ func (in *Interp) Call(args ...string) (string, error) {
 func (in *Interp) invoke(c *Call) (string, error) {
 	name := c.Args[0]
 	cmd, _, ok := in.findCmd(name)
-	if df := in.cur.def; df != nil && !ok && !strings.HasPrefix(name, "::") {
-		// A definition command may be abbreviated to a unique prefix.
-		if c2, ok2 := in.defCommand(df, name, true); ok2 {
+	if df := in.cur.def; df != nil && !strings.HasPrefix(name, "::") {
+		// Definition commands come first, and may be abbreviated to a
+		// unique prefix when nothing else has the name.
+		if c2, ok2 := in.defCommand(df, name, false); ok2 {
 			cmd, ok = c2, true
+		} else if !ok {
+			if c2, ok2 := in.defCommand(df, name, true); ok2 {
+				cmd, ok = c2, true
+			}
 		}
 	}
 	if fc := in.forceCmd; fc != nil {

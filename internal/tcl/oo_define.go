@@ -299,7 +299,7 @@ func (in *Interp) registerOODefine() {
 		if len(c.Args) < 2 {
 			return d.obj.name, nil
 		}
-		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix, selfDef: true}
+		sub := &ooDef{obj: d.obj, object: true, prefix: d.prefix, selfDef: true, priv: d.priv, ns: d.ns}
 		if len(c.Args) == 2 {
 			return in.ooDefineScript(sub, c.Args[1])
 		}
@@ -419,6 +419,15 @@ func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string,
 		}
 	}
 	private = private || d.priv
+	var uniq []string
+	seen := map[string]bool{}
+	for _, n := range names {
+		if !seen[n] {
+			seen[n] = true
+			uniq = append(uniq, n)
+		}
+	}
+	names = uniq
 	switch {
 	case d.cls != nil && private:
 		d.cls.privVars = append(d.cls.privVars, names...)

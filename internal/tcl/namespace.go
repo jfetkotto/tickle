@@ -136,11 +136,6 @@ func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, st
 // to the current namespace then globally, an unqualified one in the current
 // namespace then in the global one.
 func (in *Interp) findCmd(name string) (*command, string, bool) {
-	if df := in.cur.def; df != nil && !strings.HasPrefix(name, "::") {
-		if c, ok := in.defCommand(df, name, false); ok {
-			return c, c.name, true
-		}
-	}
 	if strings.HasPrefix(name, "::") {
 		key := strings.TrimLeft(name, ":")
 		c, ok := in.cmds[key]
