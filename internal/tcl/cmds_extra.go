@@ -10,6 +10,7 @@ import (
 func registerExtra(in *Interp) {
 	in.Register("lremove", cmdLremove)
 	in.Register("lseq", cmdLseq)
+	in.Register("clock", cmdClock)
 	in.Register("tcl::prefix", cmdPrefix)
 	for _, sub := range []string{"cat", "compare", "equal", "first", "index", "insert", "is", "last", "length", "map",
 		"match", "range", "repeat", "replace", "reverse", "tolower", "totitle", "toupper", "trim", "trimleft",
