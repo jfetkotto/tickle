@@ -73,7 +73,7 @@ var regsubOpts = []string{"-all", "-command", "-expanded", "-line", "-linestop",
 func reOptions(args []string, names []string, usage string) (opts map[string]bool, f reFlags, start, cmdArg string, rest []string, err error) {
 	opts = map[string]bool{}
 	start = "0"
-	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
 		sw, e := matchWord(args[0], names, "option", true)
 		if e != nil {
 			return nil, f, "", "", nil, e
@@ -95,6 +95,9 @@ func reOptions(args []string, names []string, usage string) (opts map[string]boo
 		case "-start":
 			if len(args) < 1 {
 				return nil, f, "", "", nil, wrongArgs(usage)
+			}
+			if _, e := parseIndex(args[0], 1<<30); e != nil {
+				return nil, f, "", "", nil, e
 			}
 			start, args = args[0], args[1:]
 		case "-command":
@@ -231,6 +234,10 @@ func cmdRegsub(in *Interp, c *Call) (string, error) {
 	if !past {
 		if opts["-all"] {
 			ms = re.FindAll(rs, start)
+			// The literally empty pattern does not match at the end.
+			if n := len(ms); args[0] == "" && n > 0 && ms[n-1][0] == len(rs) && ms[n-1][1] == len(rs) {
+				ms = ms[:n-1]
+			}
 		} else if m := re.Find(rs, start, start); m != nil {
 			ms = [][]int{m}
 		}

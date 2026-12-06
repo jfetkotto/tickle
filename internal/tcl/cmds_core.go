@@ -98,6 +98,9 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	} else if ok {
 		n, ok := parseNumber(s)
 		if !ok || !n.isInt() {
+			if l, lerr := SplitList(s); lerr == nil && len(l) > 1 {
+				return "", errorf("expected integer but got a list")
+			}
 			return "", errorf("expected integer but got %q", s)
 		}
 		cur = n
@@ -845,7 +848,16 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 	}
 	cmd, old, ok := in.findCmd(c.Args[1])
 	if !ok {
-		return "", errorf("can't rename %q: command doesn't exist", c.Args[1])
+		verb := "rename"
+		if c.Args[2] == "" {
+			verb = "delete"
+		}
+		return "", errorf("can't %s %q: command doesn't exist", verb, c.Args[1])
+	}
+	if c.Args[2] != "" {
+		if nk, _ := in.defineKey(c.Args[2]); in.cmds[nk] != nil {
+			return "", errorf("can't rename to %q: command already exists", c.Args[2])
+		}
 	}
 	if c.Args[2] == "" {
 		in.fireCommandTraces(cmd, old, "", "delete")
