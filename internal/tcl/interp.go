@@ -410,11 +410,33 @@ func (in *Interp) evalBody(c *Call, i int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	lit := false
-	if w := c.Word(i); w != nil && w.Kind == parse.Braced {
-		lit = true
+	return in.runBodyScript(s, c.Word(i), c.inline)
+}
+
+// evalWordBody evaluates the text of a word seen in a parsed script, such as
+// an arm of a switch, as a script.
+func (in *Interp) evalWordBody(w *parse.Word, text string, inline bool) (string, error) {
+	var s *parse.Script
+	var err error
+	if w != nil && w.Kind == parse.Braced {
+		var ok bool
+		if s, ok = in.scriptCache[w]; !ok {
+			var ds []diag.Diagnostic
+			s, ds = parse.ParseAtConts(in.file, text, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+			if len(ds) > 0 {
+				return "", in.syntaxError(ds[0])
+			}
+			in.scriptCache[w] = s
+		}
+	} else if s, err = in.parseText(text, in.file, 0, 0); err != nil {
+		return "", err
 	}
-	if c.inline && lit {
+	return in.runBodyScript(s, w, inline)
+}
+
+func (in *Interp) runBodyScript(s *parse.Script, w *parse.Word, inline bool) (string, error) {
+	lit := w != nil && w.Kind == parse.Braced
+	if inline && lit {
 		return in.evalScript(s)
 	}
 	typ, file := "eval", ""

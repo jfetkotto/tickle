@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/jfetkotto/upfparse/diag"
 	"github.com/jfetkotto/upfparse/internal/tcl/parse"
 )
 
@@ -527,7 +528,13 @@ func cmdSubst(in *Interp, c *Call) (string, error) {
 	if len(args) != 1 {
 		return "", wrongArgs("subst ?-nobackslashes? ?-nocommands? ?-novariables? string")
 	}
-	parts, ds := parse.ParseTemplate(in.file, args[0], opt)
+	var parts []parse.Part
+	var ds []diag.Diagnostic
+	if w := c.Word(len(c.Args) - 1); w != nil && w.Kind == parse.Braced {
+		parts, ds = parse.ParseTemplateAt(in.file, args[0], opt, w.InnerPos.Line, w.InnerPos.Character, w.Conts)
+	} else {
+		parts, ds = parse.ParseTemplate(in.file, args[0], opt)
+	}
 	if len(ds) > 0 {
 		return "", in.syntaxError(ds[0])
 	}

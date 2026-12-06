@@ -691,7 +691,13 @@ type SubstOptions struct {
 // word in which $variables, [commands] and backslash sequences are
 // substituted and everything else, quotes included, is literal.
 func ParseTemplate(file, text string, opt SubstOptions) ([]Part, []diag.Diagnostic) {
-	p := &parser{file: file, src: text, loose: true, noBackslash: opt.NoBackslashes, noVars: opt.NoVariables, noCommands: opt.NoCommands}
+	return ParseTemplateAt(file, text, opt, 0, 0, nil)
+}
+
+// ParseTemplateAt is ParseTemplate for text that starts at the given position
+// (see ParseAtConts for conts).
+func ParseTemplateAt(file, text string, opt SubstOptions, line, character int, conts []int) ([]Part, []diag.Diagnostic) {
+	p := &parser{file: file, src: text, baseLine: line, baseChar: character, conts: conts, loose: true, noBackslash: opt.NoBackslashes, noVars: opt.NoVariables, noCommands: opt.NoCommands}
 	p.lineStarts = append(p.lineStarts, 0)
 	for i := 0; i < len(text); i++ {
 		if text[i] == '\n' {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/jfetkotto/upfparse/internal/tcl/parse"
 )
 
 // Regular expressions use Go's RE2 engine. Tcl's ARE syntax is translated
@@ -425,12 +427,20 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 	subject := args[0]
 	rest := args[1:]
 	bodyBase := len(c.Args) - len(rest) // index in c.Args of rest[0]
+	var armWords []*parse.Word
 	if len(rest) == 1 {
 		l, err := SplitList(rest[0])
 		if err != nil {
 			return "", err
 		}
 		rest, bodyBase = l, -1
+		// A literal list is also a script of one command, whose words are
+		// the arms, so their positions are known.
+		if w := c.Word(len(c.Args) - 1); w != nil && w.Kind == parse.Braced {
+			if ls, ds := parse.ParseAtConts(in.file, c.Args[len(c.Args)-1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ds) == 0 && len(ls.Commands) == 1 && len(ls.Commands[0].Words) == len(l) {
+				armWords = ls.Commands[0].Words
+			}
+		}
 	}
 	if len(rest) == 0 || len(rest)%2 != 0 {
 		return "", wrongArgs("switch ?-option ...? string {pattern body ?pattern body ...?}")
@@ -495,6 +505,8 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 		var err error
 		if bodyBase >= 0 {
 			res, err = in.evalBody(c, bodyBase+j)
+		} else if armWords != nil {
+			res, err = in.evalWordBody(armWords[j], rest[j], false)
 		} else {
 			res, err = in.Eval(rest[j])
 		}
