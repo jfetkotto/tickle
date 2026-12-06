@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -37,6 +38,9 @@ type Exception struct {
 	Level      int
 	ErrorCode  string
 	ErrorInfo  string
+	// Stack is the errorstack, and stackStarted says it has begun.
+	Stack        []string
+	stackStarted bool
 	// HasCode is set when ErrorCode was given, even if empty.
 	HasCode bool
 	// Extra holds further option pairs given to return.
@@ -513,6 +517,7 @@ func (in *Interp) logCommand(err error, text string, line int) {
 		return
 	}
 	e.loggedUnit = in.unit
+	in.logStack(e, text)
 	if e.skipLog {
 		// An explicit errorInfo keeps the line of the error it was copied from.
 		e.Line = in.lastLine
@@ -521,6 +526,25 @@ func (in *Interp) logCommand(err error, text string, line int) {
 		in.lastLine = e.Line
 	}
 	in.appendCommand(e, text)
+}
+
+// logStack extends the error's stack (see "info errorstack"): the innermost
+// command first, then one entry for the frame each logged command ran in.
+func (in *Interp) logStack(e *Exception, text string) {
+	if !e.stackStarted {
+		e.stackStarted = true
+		e.Stack = []string{"INNER", text}
+	}
+	ef := in.execFrame
+	switch {
+	case ef == nil || ef == in.global && in.cur == in.global:
+	case ef.args == nil && !ef.fake:
+	case in.cur != ef:
+		e.Stack = append(e.Stack, "UP", strconv.Itoa(ef.level-in.cur.level))
+	default:
+		e.Stack = append(e.Stack, "CALL", JoinList(ef.args))
+	}
+	in.errorStack = e.Stack
 }
 
 func (in *Interp) appendCommand(e *Exception, text string) {

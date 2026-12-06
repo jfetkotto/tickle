@@ -39,6 +39,8 @@ type frame struct {
 	// marks a "namespace eval" frame, whose variables are the namespace's.
 	ns      *namespace
 	nsFrame bool
+	// fake marks the stand-in frame EvalArgAs makes.
+	fake bool
 }
 
 func newFrame(caller *frame, level int, ns *namespace) *frame {

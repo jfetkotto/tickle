@@ -115,7 +115,7 @@ func (in *Interp) EvalArgAs(c *Call, i int, procName string) (string, error) {
 		return in.evalBody(c, i)
 	}
 	sf, sp, sl := in.execFrame, in.execProc, in.execLambda
-	in.execFrame = &frame{level: in.cur.level + 1, caller: in.cur}
+	in.execFrame = &frame{level: in.cur.level + 1, caller: in.cur, fake: true}
 	in.execProc, in.execLambda = cmd.proc, ""
 	defer func() { in.execFrame, in.execProc, in.execLambda = sf, sp, sl }()
 	return in.evalBody(c, i)

@@ -750,7 +750,7 @@ func exceptionInfo(r string, err error) (Code, string, []string) {
 		if info == "" {
 			info = e.Value
 		}
-		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", e.codeOrNone(), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
+		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", e.codeOrNone(), "-errorstack", JoinList(e.Stack), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
 	case CodeReturn:
 		opts := []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
 		if e.ReturnCode == CodeError {
