@@ -216,10 +216,6 @@ func cmdYieldto(in *Interp, c *Call) (string, error) {
 }
 
 func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
-	op := "yield"
-	if m.to != nil {
-		op = "yieldto"
-	}
 	co.yield <- m
 	var r coMsg
 	for {
@@ -239,7 +235,7 @@ func (in *Interp) suspend(co *coro, m coMsg) (string, error) {
 	for len(co.injects) > 0 {
 		inj := co.injects[len(co.injects)-1]
 		co.injects = co.injects[:len(co.injects)-1]
-		res, err := in.evalBare(JoinList(append(append([]string(nil), inj...), op, val)))
+		res, err := in.evalBare(JoinList(inj))
 		if err != nil {
 			return "", err
 		}
@@ -266,18 +262,6 @@ func cmdCoroinject(in *Interp, c *Call) (string, error) {
 	}
 	co.injects = append(co.injects, append([]string(nil), c.Args[2:]...))
 	return "", nil
-}
-
-func cmdCoroprobe(in *Interp, c *Call) (string, error) {
-	co, err := in.coroArg(c, "probe ")
-	if err != nil {
-		return "", err
-	}
-	if co.running {
-		return "", errorf("can only inject a probe command into a suspended coroutine")
-	}
-	r := in.enterCoro(co, coMsg{probe: append([]string(nil), c.Args[2:]...)})
-	return r.val, r.err
 }
 
 func cmdCorotype(in *Interp, c *Call) (string, error) {
@@ -330,10 +314,7 @@ func registerCoro(in *Interp) {
 	in.Register("yield", cmdYield)
 	in.Register("yieldto", cmdYieldto)
 	in.Register("tailcall", cmdTailcall)
-	in.Register("coroinject", cmdCoroinject)
-	in.Register("coroprobe", cmdCoroprobe)
-	in.Register("tcl::unsupported::coroinject", cmdCoroinject)
-	in.Register("tcl::unsupported::coroprobe", cmdCoroprobe)
+	in.Register("tcl::unsupported::inject", cmdCoroinject)
 	in.Register("tcl::unsupported::corotype", cmdCorotype)
 }
 

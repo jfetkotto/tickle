@@ -18,9 +18,6 @@ func commandComplete(s string) bool {
 		case "missing close-brace", "missing close-quote", "missing close-bracket", "missing close-brace for variable name":
 			return false
 		case "missing close-paren in array index":
-			if i := strings.LastIndex(s, "("); i >= 0 && strings.Contains(s[i:], `"`) {
-				return true
-			}
 			return false
 		default:
 			return true

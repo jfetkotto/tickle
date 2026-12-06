@@ -226,7 +226,7 @@ var (
 // Tcl does, and returns it as text.
 func scanClamp(v *big.Int, flags int) (string, error) {
 	if flags&scBig != 0 {
-		if flags&scUnsigned != 0 && v.Sign() < 0 {
+		if flags&scUnsigned != 0 {
 			return "", errorf("unsigned bignum scans are invalid")
 		}
 		return v.String(), nil
@@ -242,20 +242,15 @@ func scanClamp(v *big.Int, flags int) (string, error) {
 			r = v
 		}
 	} else {
-		maxI := big.NewInt(math.MaxInt32)
-		minI := big.NewInt(math.MinInt32)
+		// Without a size modifier 8.6 stores a native wide integer: values
+		// that fit an unsigned 64-bit word wrap into the signed range.
+		maxI := new(big.Int).Sub(i63, big.NewInt(1))
+		minI := new(big.Int).Neg(i63)
 		switch {
 		case v.Cmp(minI) >= 0 && v.Cmp(maxI) <= 0:
 			r = v
-		case v.Sign() > 0 && v.Cmp(i32) < 0:
-			r = new(big.Int).Sub(v, i32)
-		case v.Sign() > 0 && v.Cmp(i63) >= 0 && v.Cmp(i64) < 0:
-			w := new(big.Int).Sub(v, i64)
-			if w.Cmp(minI) >= 0 && w.Cmp(maxI) <= 0 {
-				r = w
-			} else {
-				r = maxI
-			}
+		case v.Sign() > 0 && v.Cmp(i64) < 0:
+			r = new(big.Int).Sub(v, i64)
 		case v.Sign() > 0:
 			r = maxI
 		default:

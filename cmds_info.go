@@ -426,6 +426,19 @@ func (in *Interp) infoVars(a []string, keep func(*variable) bool) string {
 		}
 		out = append(out, prefix+n)
 	}
+	if prefix == "" && keep == nil && in.cur.nsFrame && in.cur.ns != in.globalNS && len(in.cur.order) == 0 {
+		// Tcl 8.6 (before TIP 278) also lists global variables that a
+		// namespace-level reference would resolve to.
+		have := map[string]bool{}
+		for _, n := range out {
+			have[n] = true
+		}
+		for n, v := range in.globalNS.vars {
+			if !have[n] && varPresent(v) && globMatch(pat, n, false) {
+				out = append(out, n)
+			}
+		}
+	}
 	sort.Strings(out)
 	if len(in.cur.order) > 0 && prefix == "" && len(a) == 0 {
 		// A procedure's arguments come first, in the order declared.
