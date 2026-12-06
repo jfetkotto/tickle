@@ -110,7 +110,7 @@ func (in *Interp) registerOODefine() {
 			if err != nil {
 				return "", err
 			}
-			if d.object != obj {
+			if d.object != obj || (!d.object && d.obj.cls != d.cls) {
 				return "", ooErr("TCL OO MONKEY_BUSINESS", "attempt to misuse API")
 			}
 			return fn(in, d, c)
@@ -309,12 +309,44 @@ func (in *Interp) registerOODefine() {
 		if err != nil {
 			return "", err
 		}
-		if d.obj.cls != nil {
-			return "", ooErr("TCL OO TRANSFORM_CLASS", "may not change the class of a class")
+		o := d.obj
+		switch {
+		case o == st.object.obj:
+			return "", ooErr("TCL OO MONKEY_BUSINESS", "may not modify the class of the root object class")
+		case o == st.class.obj:
+			return "", ooErr("TCL OO MONKEY_BUSINESS", "may not modify the class of the class of classes")
+		case o.cls != nil && o.cls == cl:
+			return "", ooErr("TCL OO MONKEY_BUSINESS", "may not change classes into an instance of themselves")
 		}
-		d.obj.class.instances = removeObj(d.obj.class.instances, d.obj)
-		d.obj.class = cl
-		cl.instances = append(cl.instances, d.obj)
+		isMeta := false
+		for _, x := range expandClass(cl) {
+			if x == st.class {
+				isMeta = true
+			}
+		}
+		if o.cls == nil && isMeta {
+			// An object becomes a class.
+			in.ooMakeClass(o, []*ooClass{st.object})
+		} else if o.cls != nil && !isMeta {
+			// A class becomes a plain object: what depends on it goes.
+			for _, sub := range append([]*ooClass(nil), o.cls.subs...) {
+				_ = in.ooDestroy(sub.obj, false)
+			}
+			for _, inst := range append([]*ooObject(nil), o.cls.instances...) {
+				if inst != o {
+					_ = in.ooDestroy(inst, false)
+				}
+			}
+			for _, s := range o.cls.supers {
+				s.subs = removeClass(s.subs, o.cls)
+			}
+			o.cls = nil
+		}
+		if o.class != nil {
+			o.class.instances = removeObj(o.class.instances, o)
+		}
+		o.class = cl
+		cl.instances = append(cl.instances, o)
 		return "", nil
 	})
 }
