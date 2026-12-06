@@ -568,13 +568,17 @@ func (in *Interp) ooRun(cc *ooCall, args []string) (string, error) {
 	case m.forward != nil:
 		words := append(append([]string(nil), m.forward...), args...)
 		saved := in.cur
-		f := &frame{vars: cc.obj.ns.vars, level: in.cur.level + 1, caller: in.cur, ns: cc.obj.ns, nsFrame: true, oo: cc}
-		in.cur = f
-		defer func() { in.cur = saved }()
-		if _, key, ok := in.findCmd(words[0]); ok {
+		savedOO := saved.oo
+		saved.oo = cc
+		defer func() { saved.oo = savedOO }()
+		if _, key, ok := in.findCmdIn(cc.obj.ns, words[0]); ok {
 			words[0] = "::" + key
 		}
-		return in.Eval(JoinList(words))
+		out, err := in.evalBare(JoinList(words))
+		if ex, ok := err.(*Exception); ok && ex.Code == CodeError && ex.ErrorCode == "TCL WRONGARGS" {
+			err = in.rewriteForwardArgs(ex, cc, m.forward)
+		}
+		return out, err
 	}
 	typed := cc.typed
 	if typed == "" {
@@ -985,4 +989,33 @@ func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unk
 		out = append(out, JoinList([]string{typ, nm, decl, impl}))
 	}
 	return JoinList(out)
+}
+
+// rewriteForwardArgs makes a wrong-args error from a forwarded command read
+// as if the forwarding method had been called.
+func (in *Interp) rewriteForwardArgs(ex *Exception, cc *ooCall, fwd []string) error {
+	const pre = `wrong # args: should be "`
+	if !strings.HasPrefix(ex.Value, pre) || !strings.HasSuffix(ex.Value, `"`) {
+		return ex
+	}
+	e := strings.Fields(strings.TrimSuffix(strings.TrimPrefix(ex.Value, pre), `"`))
+	k := 1
+	if len(fwd) >= 2 && len(e) >= 2 && e[1] == fwd[1] {
+		k = 2
+	}
+	if len(e) < k {
+		return ex
+	}
+	skip := len(fwd) - k
+	if skip < 0 || k+skip > len(e) {
+		skip = 0
+	}
+	typed := cc.typed
+	if typed == "" {
+		typed = cc.obj.name
+	}
+	out := append([]string{typed, cc.name}, e[k+skip:]...)
+	n := *ex
+	n.Value = pre + strings.Join(out, " ") + `"`
+	return &n
 }
