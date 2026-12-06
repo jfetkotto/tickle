@@ -580,14 +580,19 @@ func (v val) boolean() (bool, error) {
 	}
 	b, ok := parseBool(v.s)
 	if !ok {
-		return false, errorf("expected boolean value but got %q", v.s)
+		return false, badBool(v.s)
 	}
 	return b, nil
 }
 
 // Expr evaluates a Tcl expression and returns its value as a string.
 func (in *Interp) Expr(text string) (string, error) {
-	v, err := in.exprValue(text)
+	return in.exprAt(text, exprBase{})
+}
+
+// exprAt is Expr for text found at a known place in a script.
+func (in *Interp) exprAt(text string, at exprBase) (string, error) {
+	v, err := in.exprValueAt(text, at)
 	if err != nil {
 		return "", err
 	}
@@ -611,7 +616,7 @@ func (in *Interp) ExprBool(text string) (bool, error) {
 	}
 	b, err := v.boolean()
 	if err != nil {
-		return false, errorf("expected boolean value but got %q", v.String())
+		return false, badBool(v.String())
 	}
 	return b, nil
 }
@@ -672,7 +677,7 @@ func (in *Interp) exprBoolWord(c *Call, i int) (bool, error) {
 	}
 	b, err := v.boolean()
 	if err != nil {
-		return false, errorf("expected boolean value but got %q", v.String())
+		return false, badBool(v.String())
 	}
 	return b, nil
 }
@@ -698,7 +703,7 @@ func (in *Interp) evalExpr(n *exprNode) (val, error) {
 		}
 		ab, err := a.boolean()
 		if err != nil {
-			return val{}, errorf("expected boolean value but got %q", a.String())
+			return val{}, badBool(a.String())
 		}
 		if n.kind == eAnd && !ab {
 			return boolVal(false), nil
@@ -712,7 +717,7 @@ func (in *Interp) evalExpr(n *exprNode) (val, error) {
 		}
 		bb, err := b.boolean()
 		if err != nil {
-			return val{}, errorf("expected boolean value but got %q", b.String())
+			return val{}, badBool(b.String())
 		}
 		return boolVal(bb), nil
 	case eCond:
@@ -722,7 +727,7 @@ func (in *Interp) evalExpr(n *exprNode) (val, error) {
 		}
 		cb, err := c.boolean()
 		if err != nil {
-			return val{}, errorf("expected boolean value but got %q", c.String())
+			return val{}, badBool(c.String())
 		}
 		if cb {
 			return in.evalExpr(n.args[1])
@@ -1125,7 +1130,7 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 				ex.ErrorCode = "TCL VALUE NUMBER"
 				return val{}, ex
 			}
-			ex := errorf("expected boolean value but got %q", args[0].String())
+			ex := badBool(args[0].String())
 			ex.ErrorCode = "TCL VALUE NUMBER"
 			return val{}, ex
 		}
@@ -1417,6 +1422,7 @@ func pick(a []num, dir int) val {
 // registerMathCommands exposes the built-in functions as the commands
 // tcl::mathfunc::NAME, as Tcl does.
 func registerMathCommands(in *Interp) {
+	registerMathOps(in)
 	for name := range mathFuncs {
 		name := name
 		in.Register("tcl::mathfunc::"+name, func(in *Interp, c *Call) (string, error) {
@@ -1430,9 +1436,131 @@ func registerMathCommands(in *Interp) {
 	}
 }
 
+// registerMathOps defines the tcl::mathop commands, which apply an expr
+// operator to their arguments.
+func registerMathOps(in *Interp) {
+	usage := func(name, u string) error { return wrongArgs("tcl::mathop::" + name + " " + u) }
+	fold := func(op string, ident int64) CmdFunc {
+		return func(in *Interp, c *Call) (string, error) {
+			a := c.Args[1:]
+			switch len(a) {
+			case 0:
+				return intNum(ident).String(), nil
+			case 1:
+				v, err := unaryOp("+", strVal(a[0]))
+				return v.String(), err
+			}
+			acc := strVal(a[0])
+			for _, x := range a[1:] {
+				v, err := binaryOp(op, acc, strVal(x))
+				if err != nil {
+					return "", err
+				}
+				acc = v
+			}
+			return acc.String(), nil
+		}
+	}
+	for op, id := range map[string]int64{"+": 0, "*": 1, "&": -1, "|": 0, "^": 0} {
+		in.Register("tcl::mathop::"+op, fold(op, id))
+	}
+	in.Register("tcl::mathop::**", func(in *Interp, c *Call) (string, error) {
+		a := c.Args[1:]
+		switch len(a) {
+		case 0:
+			return "1", nil
+		case 1:
+			v, err := unaryOp("+", strVal(a[0]))
+			return v.String(), err
+		}
+		acc := strVal(a[len(a)-1])
+		for i := len(a) - 2; i >= 0; i-- {
+			v, err := binaryOp("**", strVal(a[i]), acc)
+			if err != nil {
+				return "", err
+			}
+			acc = v
+		}
+		return acc.String(), nil
+	})
+	for _, op := range []string{"-", "/"} {
+		op := op
+		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
+			a := c.Args[1:]
+			if len(a) == 0 {
+				return "", usage(op, "value ?value ...?")
+			}
+			if len(a) == 1 {
+				if op == "-" {
+					v, err := unaryOp("-", strVal(a[0]))
+					return v.String(), err
+				}
+				v, err := binaryOp("/", numVal(intNum(1)), strVal(a[0]))
+				return v.String(), err
+			}
+			acc := strVal(a[0])
+			for _, x := range a[1:] {
+				v, err := binaryOp(op, acc, strVal(x))
+				if err != nil {
+					return "", err
+				}
+				acc = v
+			}
+			return acc.String(), nil
+		})
+	}
+	for _, op := range []string{"%", "<<", ">>", "ne", "in", "ni"} {
+		op := op
+		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
+			if len(c.Args) != 3 {
+				return "", usage(op, "x y")
+			}
+			v, err := binaryOp(op, strVal(c.Args[1]), strVal(c.Args[2]))
+			return v.String(), err
+		})
+	}
+	for _, op := range []string{"~", "!"} {
+		op := op
+		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
+			if len(c.Args) != 2 {
+				return "", usage(op, "x")
+			}
+			v, err := unaryOp(op, strVal(c.Args[1]))
+			return v.String(), err
+		})
+	}
+	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq"} {
+		op := op
+		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
+			a := c.Args[1:]
+			res := true
+			for i := 0; i+1 < len(a); i++ {
+				v, err := binaryOp(op, strVal(a[i]), strVal(a[i+1]))
+				if err != nil {
+					return "", err
+				}
+				if b, _ := v.boolean(); !b {
+					res = false
+					break
+				}
+			}
+			return boolStr(res), nil
+		})
+	}
+}
+
 // isNumberWord reports whether a bare word is a number name rather than a
 // boolean one ("inf", "nan").
 func isNumberWord(w string) bool {
 	_, ok := parseNumber(w)
 	return ok
+}
+
+// badBool is the error for a value that is not a boolean. A string that is
+// a list of several elements is reported as "a list".
+func badBool(s string) *Exception {
+	if l, err := SplitList(s); err == nil && len(l) > 1 {
+		return errorf("expected boolean value but got a list")
+	}
+	return errorf("expected boolean value but got %q", s)
 }

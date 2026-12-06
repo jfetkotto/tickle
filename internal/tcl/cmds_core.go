@@ -158,6 +158,9 @@ func cmdExpr(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("expr arg ?arg ...?")
 	}
+	if len(c.Args) == 2 {
+		return in.exprAt(c.Args[1], in.exprBaseOf(c.Word(1)))
+	}
 	return in.Expr(strings.Join(c.Args[1:], " "))
 }
 

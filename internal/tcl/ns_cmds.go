@@ -779,7 +779,7 @@ func (in *Interp) ensSet(d *ensembleDef, opt, v string) error {
 	case "-prefixes":
 		b, ok := parseBool(v)
 		if !ok {
-			return errorf("expected boolean value but got %q", v)
+			return badBool(v)
 		}
 		d.prefix = b
 	case "-map":

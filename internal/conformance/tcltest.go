@@ -152,7 +152,8 @@ type testSpec struct {
 	setupIdx, bodyIdx, cleanupIdx                         int
 	match                                                 string
 	codes                                                 []int
-	hasResult                                             bool
+	hasResult, codesSet, hasErrorCode                     bool
+	errorCode                                             string
 }
 
 func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
@@ -185,12 +186,17 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 			case "-match":
 				t.match = v
 			case "-returnCodes":
-				t.codes = nil
+				t.codes, t.codesSet = nil, true
 				names, _ := tcl.SplitList(v)
 				for _, n := range names {
 					t.codes = append(t.codes, codeNumber(n))
 				}
-			case "-output", "-errorOutput", "-errorCode":
+			case "-errorCode":
+				t.errorCode, t.hasErrorCode = v, true
+				if !t.codesSet {
+					t.codes = []int{1}
+				}
+			case "-output", "-errorOutput":
 			default:
 				return "", fmt.Errorf("bad option %q to test", rest[i])
 			}
@@ -235,10 +241,10 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 		}
 	}
 	got, err := run(t.body, t.bodyIdx)
-	code := 0
+	code, ecode := 0, ""
 	if err != nil {
 		if e, ok := err.(*tcl.Exception); ok {
-			code, got = int(e.Code), e.Value
+			code, got, ecode = int(e.Code), e.Value, e.ErrorCode
 		} else {
 			code, got = 1, err.Error()
 		}
@@ -255,6 +261,8 @@ func (s *shim) test(in *tcl.Interp, c *tcl.Call) (string, error) {
 	switch {
 	case !okCode:
 		s.fail(t, fmt.Sprintf("return code %d not in %v, result %q", code, t.codes, got))
+	case t.hasErrorCode && code == 1 && ecode != t.errorCode:
+		s.fail(t, fmt.Sprintf("error code %q want %q", ecode, t.errorCode))
 	case !t.hasResult || s.matches(t, got):
 		s.res.Passed++
 	default:

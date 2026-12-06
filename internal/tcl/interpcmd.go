@@ -221,7 +221,7 @@ func cmdInterp(in *Interp, c *Call) (string, error) {
 		if len(a) == 3 {
 			b, ok := parseBool(a[2])
 			if !ok {
-				return "", errorf("expected boolean value but got %q", a[2])
+				return "", badBool(a[2])
 			}
 			t.cs().frames = b
 		}
