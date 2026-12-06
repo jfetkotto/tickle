@@ -475,8 +475,8 @@ func cmdSwitch(in *Interp, c *Call) (string, error) {
 		// A literal list is also a script of one command, whose words are
 		// the arms, so their positions are known.
 		if w := c.Word(n - 1); w != nil && w.Kind == parse.Braced {
-			if ls, ds := parse.ParseAtConts(in.file, c.Args[n-1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ds) == 0 && len(ls.Commands) == 1 && len(ls.Commands[0].Words) == len(l) {
-				armWords = ls.Commands[0].Words
+			if ws := parse.ParseListAt(in.file, c.Args[n-1], w.InnerPos.Line, w.InnerPos.Character, w.Conts); len(ws) == len(l) {
+				armWords = ws
 			}
 		}
 	}
