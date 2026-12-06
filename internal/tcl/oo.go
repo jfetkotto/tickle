@@ -553,18 +553,12 @@ func (in *Interp) ooLinkVars(f *frame, cc *ooCall) {
 		v.nlinks++
 		f.markLink(name)
 	}
-	for _, n := range cc.obj.vars {
-		link(n)
-	}
-	for _, mc := range cc.obj.mixins {
-		for _, c := range expandClass(mc) {
-			for _, n := range c.vars {
-				link(n)
-			}
+	if m.owner != nil {
+		for _, n := range m.owner.vars {
+			link(n)
 		}
-	}
-	for _, c := range cc.obj.classChainOf() {
-		for _, n := range c.vars {
+	} else if m.ownerO != nil {
+		for _, n := range m.ownerO.vars {
 			link(n)
 		}
 	}
@@ -733,6 +727,23 @@ func (in *Interp) registerOOBuiltins() {
 			scopes[scopeUnexported] = true
 		}
 		names := o.listMethods(true, scopes)
+		if cc.caller != nil && cc.caller.idx < len(cc.caller.chain) {
+			// The caller's own private methods are visible to it.
+			cm := cc.caller.chain[cc.caller.idx]
+			var pm map[string]*ooMethod
+			switch {
+			case cm.owner != nil:
+				pm = cm.owner.methods
+			case cm.ownerO != nil && cm.ownerO == o:
+				pm = cm.ownerO.methods
+			}
+			for n, m := range pm {
+				if m.private && !m.placeholder {
+					names = append(names, n)
+				}
+			}
+			sort.Strings(names)
+		}
 		if len(names) == 0 {
 			return "", ooErr("TCL LOOKUP METHOD "+name, "object %q has no visible methods", o.name)
 		}
