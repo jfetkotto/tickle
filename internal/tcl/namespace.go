@@ -399,7 +399,7 @@ func exported(ns *namespace, name string) bool {
 // evalInNS runs the script made from argument i onward of c with ns as the
 // current namespace, in a frame whose variables are the namespace's.
 func (in *Interp) evalInNS(ns *namespace, c *Call, i int) (string, error) {
-	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true}
+	f := &frame{vars: ns.vars, level: in.cur.level + 1, caller: in.cur, ns: ns, nsFrame: true, args: c.Args}
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()

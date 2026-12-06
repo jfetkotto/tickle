@@ -221,3 +221,39 @@ func TestArrayAgainstTclsh(t *testing.T) {
 	}
 	compareBatch(t, scripts)
 }
+
+func TestInfoAgainstTclsh(t *testing.T) {
+	if _, err := exec.LookPath("tclsh"); err != nil {
+		t.Skip("tclsh not installed")
+	}
+	pre := `namespace eval n {variable v 1; proc p {a {b 2} args} {}; proc q {} {}; namespace eval m {proc r {} {}}}; proc top {x} {set l 1; upvar 0 ::n::v lv; global tcl_version; list [info vars] [info locals] [info level] [info level 0] [info level -1]}; set g 1; const K 3; `
+	body := []string{
+		`lsort [info commands n::*]`, `lsort [info procs n::*]`, `info commands top`, `info commands nosuch`, `info procs top`, `info procs set`, `namespace eval n {lsort [info procs]}`,
+		`namespace eval n {lsort [info commands q*]}`, `lsort [info commands ::n::*]`, `lsort [info procs ::n::m::*]`, `info commands ::top`, `info commands n::p`, `info procs ::n::p`,
+		`info args n::p`, `info args set`, `info args nosuch`, `info args`, `info body n::q`, `info body set`, `info default n::p b v`, `list [info default n::p b v] $v`, `list [info default n::p a v] $v`, `info default n::p zz v`, `info default n::p a`,
+		`top 5`, `info level`, `info level 0`, `info level 1`, `info level x`, `info level 1 2`, `proc t {} {info level 0}; t`, `proc t {} {info level 1}; t`, `proc t {} {info level -1}; t`, `proc t {} {info level 2}; t`, `proc t {} {info level -5}; t`,
+		`namespace eval n {info level}`, `namespace eval n {info level 1}`, `lsort [info vars]`, `lsort [info vars t*]`, `lsort [info globals t*]`, `info globals g`, `info vars ::n::*`, `info vars n::*`, `lsort [info vars ::t*]`, `info vars nosuch::*`, `info locals`,
+		`info consts`, `info consts K`, `info constant K`, `info constant g`, `info constant nosuch`, `info constant`, `info exists g`, `info exists nosuch`, `info exists`,
+		`info cmdtype set`, `info cmdtype top`, `info cmdtype nosuch`, `info cmdtype`, `expr {[info cmdcount] > 0}`,
+		`info complete {a b}`, `info complete "a {b"`, `info complete "a \\\n"`, `info complete "a \"b"`, `info complete "a \[b"`, `info complete "a;"`, `info complete ""`, `info complete "#c"`, `info complete "a {b\n"`, `info complete "a \\\\"`, `info complete "a {b}}"`,
+		`info complete`, `info complete a b`, `info complete "\{"`, `info complete "a \\{"`, `info complete "{a}b"`, `info complete "a b;\\\n"`,
+		`info functions abs`, `lsort [info functions s*]`, `info functions nosuch`, `info patchlevel`, `info tclversion`, `info patchlevel x`, `info sharedlibextension x`, `info hostname x`,
+		`info`, `info bogus`, `info c`, `info l`, `info s`, `info e`, `info cmd`, `info script`, `info script foo; info script`, `info loaded x`, `info library x`, `info coroutine`, `info errorstack`,
+	}
+	var scripts []string
+	for _, b := range body {
+		scripts = append(scripts, pre+b)
+	}
+	compareBatch(t, scripts)
+}
+
+func TestMathFuncsAgainstTclsh(t *testing.T) {
+	if _, err := exec.LookPath("tclsh"); err != nil {
+		t.Skip("tclsh not installed")
+	}
+	var scripts []string
+	for _, e := range []string{`signbit(-0.0)`, `signbit(2)`, `signbit(-3)`, `dim(5,3)`, `dim(3,5)`, `dim(2.5,1)`, `trunc(2.7)`, `trunc(-2.7)`, `trunc(5)`, `logb(8)`, `logb(0)`, `log2(8)`, `log2(5)`, `exp2(3)`, `expm1(1e-5)`, `log1p(1e-5)`, `cbrt(27)`, `cbrt(-8)`, `copysign(3,-1)`, `copysign(3,1)`, `erf(0.5)`, `erfc(0.5)`, `gamma(5)`, `gamma(0)`, `gamma(-1)`, `lgamma(0)`, `acosh(2)`, `asinh(1)`, `atanh(1)`, `atanh(2)`, `fma(2,3,4)`, `ldexp(1,4)`, `ldexp(1.5,2)`, `nextafter(1,2)`, `nextafter(1,0)`, `remainder(7,3)`, `remainder(8,3)`, `remainder(1,0)`, `fma(1,2)`, `ldexp(1,2.5)`, `acosh(0.5)`, `dim(1,2,3)`, `trunc(1e300)`, `trunc(inf)`, `signbit(nan)`, `logb(inf)`, `copysign(inf,-1)`, `erf(abc)`, `cbrt("x")`} {
+		scripts = append(scripts, "expr {"+e+"}")
+	}
+	compareBatch(t, scripts)
+}

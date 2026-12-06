@@ -126,7 +126,15 @@ type command struct {
 	proc *procDef
 	// origin is the qualified name an imported command was imported from.
 	origin string
+	// alias and ensemble mark commands made by interp alias and namespace
+	// ensemble create.
+	alias    *aliasDef
+	ensemble *ensembleDef
 }
+
+type aliasDef struct{}
+
+type ensembleDef struct{}
 
 type procDef struct {
 	name   string
@@ -153,15 +161,18 @@ type Interp struct {
 	// lastLine is the line of the error logged most recently.
 	lastLine int
 
-	opts     Options
-	cmds     map[string]*command
-	global   *frame
-	globalNS *namespace
-	cur      *frame
-	depth    int
-	steps    int
-	call     *Call
-	file     string
+	opts       Options
+	cmds       map[string]*command
+	global     *frame
+	globalNS   *namespace
+	cur        *frame
+	depth      int
+	steps      int
+	cmdCount   int
+	scriptFile string
+	errorStack []string
+	call       *Call
+	file       string
 
 	scriptCache map[*parse.Word]*parse.Script
 	textCache   map[string]*parse.Script
@@ -209,8 +220,13 @@ func New(opts Options) *Interp {
 		_ = in.SetVar("tcl_platform("+k+")", v)
 	}
 	_ = in.SetVar("tcl_library", "/usr/share/tcl")
-	_ = in.SetVar("tcl_version", "9.0")
-	_ = in.SetVar("tcl_patchLevel", "9.0.0")
+	_ = in.SetVar("tcl_interactive", "0")
+	_ = in.SetVar("tcl_pkgPath", "")
+	_ = in.SetVar("auto_path", "/usr/share/tcl")
+	in.lookup("env", true).isArray = true
+	in.lookup("env", true).arr = map[string]string{}
+	_ = in.SetVar("tcl_version", "9.1")
+	_ = in.SetVar("tcl_patchLevel", "9.1.0")
 	return in
 }
 
@@ -569,6 +585,7 @@ func (in *Interp) invoke(c *Call) (string, error) {
 	if in.Trace != nil {
 		in.Trace(c)
 	}
+	in.cmdCount++
 	saved := in.call
 	in.call = c
 	defer func() { in.call = saved }()

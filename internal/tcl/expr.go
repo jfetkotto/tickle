@@ -1167,6 +1167,9 @@ var floatArgFuncs = map[string]bool{
 	"double": true, "ceil": true, "floor": true, "sqrt": true, "sin": true, "cos": true, "tan": true,
 	"asin": true, "acos": true, "atan": true, "sinh": true, "cosh": true, "tanh": true, "exp": true,
 	"log": true, "log10": true, "hypot": true, "atan2": true, "pow": true, "fmod": true,
+	"acosh": true, "asinh": true, "atanh": true, "cbrt": true, "erf": true, "erfc": true, "exp2": true, "expm1": true,
+	"log1p": true, "log2": true, "logb": true, "trunc": true, "gamma": true, "lgamma": true, "signbit": true,
+	"copysign": true, "dim": true, "nextafter": true, "remainder": true, "fma": true,
 }
 
 var mathFuncs map[string]mathFunc
@@ -1190,6 +1193,50 @@ func init() {
 		}},
 		"bool": {1, 1, false, func(a []num) (val, error) {
 			return boolVal(!(a[0].k == kInt && a[0].i == 0) && !(a[0].k == kFloat && a[0].f == 0)), nil
+		}},
+		"acosh":  f1(math.Acosh),
+		"asinh":  f1(math.Asinh),
+		"atanh":  f1(math.Atanh),
+		"cbrt":   f1(math.Cbrt),
+		"erf":    f1(math.Erf),
+		"erfc":   f1(math.Erfc),
+		"exp2":   f1(math.Exp2),
+		"expm1":  f1(math.Expm1),
+		"log1p":  f1(math.Log1p),
+		"log2":   f1(math.Log2),
+		"logb":   f1(math.Logb),
+		"trunc":  f1(math.Trunc),
+		"gamma":  f1(math.Gamma),
+		"lgamma": f1(func(x float64) float64 { v, _ := math.Lgamma(x); return v }),
+		"signbit": {1, 1, false, func(a []num) (val, error) {
+			return numVal(intNum(map[bool]int64{true: 1, false: 0}[math.Signbit(a[0].float())])), nil
+		}},
+		"copysign": {2, 2, false, func(a []num) (val, error) {
+			return numVal(floatNum(math.Copysign(a[0].float(), a[1].float()))), nil
+		}},
+		"dim": {2, 2, false, func(a []num) (val, error) {
+			return numVal(floatNum(math.Dim(a[0].float(), a[1].float()))), nil
+		}},
+		"nextafter": {2, 2, false, func(a []num) (val, error) {
+			return numVal(floatNum(math.Nextafter(a[0].float(), a[1].float()))), nil
+		}},
+		"remainder": {2, 2, false, func(a []num) (val, error) {
+			return numVal(floatNum(math.Remainder(a[0].float(), a[1].float()))), nil
+		}},
+		"fma": {3, 3, false, func(a []num) (val, error) {
+			return numVal(floatNum(math.FMA(a[0].float(), a[1].float(), a[2].float()))), nil
+		}},
+		"ldexp": {2, 2, false, func(a []num) (val, error) {
+			if !a[1].isInt() || !a[1].big().IsInt64() {
+				return val{}, expectedInt(a[1].String())
+			}
+			e := a[1].big().Int64()
+			if e > 5000 {
+				e = 5000
+			} else if e < -5000 {
+				e = -5000
+			}
+			return numVal(floatNum(math.Ldexp(a[0].float(), int(e)))), nil
 		}},
 		"ceil":   f1(math.Ceil),
 		"cos":    f1(math.Cos),
