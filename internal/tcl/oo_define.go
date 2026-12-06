@@ -397,7 +397,11 @@ func (in *Interp) ooExport(d *ooDef, names []string, on bool) (string, error) {
 				base = ch[0]
 			}
 			if base == nil {
-				return "", ooErr("TCL LOOKUP METHOD "+n, "method %q does not exist", n)
+				ms[n] = &ooMethod{name: n, placeholder: true, public: on, owner: d.cls, ownerO: d.obj}
+				if d.cls != nil {
+					ms[n].ownerO = nil
+				}
+				continue
 			}
 			cp := *base
 			m = &cp

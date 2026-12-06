@@ -16,9 +16,11 @@ type ooMethod struct {
 	builtin func(in *Interp, cc *ooCall, args []string) (string, error)
 	public  bool
 	private bool
-	owner   *ooClass  // declaring class, nil for an object method
-	ownerO  *ooObject // declaring object for an object method
-	kind    string    // "method", "constructor", "destructor", "filter"
+	// placeholder is a visibility setting for a method not defined (yet).
+	placeholder bool
+	owner       *ooClass  // declaring class, nil for an object method
+	ownerO      *ooObject // declaring object for an object method
+	kind        string    // "method", "constructor", "destructor", "filter"
 }
 
 type ooClass struct {
@@ -153,16 +155,16 @@ func (o *ooObject) methodChain(name string) []*ooMethod {
 	var out []*ooMethod
 	for _, m := range o.mixins {
 		for _, c := range expandClass(m) {
-			if mm := c.methods[name]; mm != nil {
+			if mm := c.methods[name]; mm != nil && !mm.placeholder {
 				out = append(out, mm)
 			}
 		}
 	}
-	if mm := o.methods[name]; mm != nil {
+	if mm := o.methods[name]; mm != nil && !mm.placeholder {
 		out = append(out, mm)
 	}
 	for _, c := range o.classChainOf() {
-		if mm := c.methods[name]; mm != nil {
+		if mm := c.methods[name]; mm != nil && !mm.placeholder {
 			out = append(out, mm)
 		}
 	}
@@ -175,6 +177,9 @@ func (o *ooObject) methodNames(all, private bool) []string {
 	hide := map[string]bool{}
 	consider := func(ms map[string]*ooMethod) {
 		for n, m := range ms {
+			if m.placeholder {
+				continue
+			}
 			if hide[n] || seen[n] {
 				continue
 			}
