@@ -47,6 +47,7 @@ type ooObject struct {
 	filters []string
 	vars    []string
 	dead    bool
+	dying   bool
 	cmd     *command
 }
 
@@ -255,10 +256,10 @@ func (in *Interp) findNSExact(name string) (*namespace, bool) {
 
 // ooDestroy destroys the object: its destructors, command and namespace.
 func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
-	if o.dead {
+	if o.dead || o.dying {
 		return nil
 	}
-	o.dead = true
+	o.dying = true
 	var first error
 	if o.class != nil {
 		var chain []*ooMethod
@@ -276,14 +277,13 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 		}
 		if len(chain) > 0 {
 			cc := &ooCall{obj: o, chain: chain, name: "<destructor>"}
-			o.dead = false
 			_, err := in.ooRun(cc, nil)
-			o.dead = true
 			if err != nil {
 				first = err
 			}
 		}
 	}
+	o.dead = true
 	if o.cls != nil {
 		for _, sub := range append([]*ooClass(nil), o.cls.subs...) {
 			_ = in.ooDestroy(sub.obj, false)
@@ -302,7 +302,9 @@ func (in *Interp) ooDestroy(o *ooObject, viaMethod bool) error {
 	}
 	if cur, ok := in.cmds[o.key]; ok && cur == o.cmd {
 		delete(in.cmds, o.key)
-		in.fireCommandTraces(cur, o.key, "", "delete")
+		if viaMethod {
+			in.fireCommandTraces(cur, o.key, "", "delete")
+		}
 	}
 	delete(in.cmds, o.ns.prefix()+"my")
 	if !o.ns.dead && o.ns.parent != nil {

@@ -837,13 +837,16 @@ func cmdRename(in *Interp, c *Call) (string, error) {
 	if !ok {
 		return "", errorf("can't rename %q: command doesn't exist", c.Args[1])
 	}
-	delete(in.cmds, old)
 	if c.Args[2] == "" {
 		in.fireCommandTraces(cmd, old, "", "delete")
 		if cmd.onDelete != nil {
 			cmd.onDelete()
 		}
+		if cur, ok := in.cmds[old]; ok && cur == cmd {
+			delete(in.cmds, old)
+		}
 	} else {
+		delete(in.cmds, old)
 		nw, nns := in.defineKey(c.Args[2])
 		if cmd.proc != nil && cmd.proc.ns != nns {
 			p := *cmd.proc
