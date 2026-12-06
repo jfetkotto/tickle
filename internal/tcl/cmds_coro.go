@@ -121,6 +121,7 @@ func (in *Interp) finishResume(co *coro, r coMsg) (string, error) {
 	if r.fin {
 		if cur, ok := in.cmds[co.key]; ok && cur.coro == co {
 			delete(in.cmds, co.key)
+			in.fireCommandTraces(cur, co.key, "", "delete")
 		}
 		return r.val, r.err
 	}
