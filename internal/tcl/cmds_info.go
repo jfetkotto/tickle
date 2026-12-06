@@ -395,7 +395,8 @@ func (in *Interp) infoVars(a []string, keep func(*variable) bool) string {
 	}
 	var out []string
 	for n, v := range vars {
-		if !(v.defined || v.isArray || v.declared) || !globMatch(pat, n, false) {
+		linked := prefix == "" && len(a) == 0 && in.cur.links[n] && keep == nil
+		if !(v.defined || v.isArray || v.declared || v.linkArr != nil || linked) || !globMatch(pat, n, false) {
 			continue
 		}
 		if keep != nil && !keep(v) {

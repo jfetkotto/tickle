@@ -25,6 +25,12 @@ type variable struct {
 	searches []*arraySearch
 	hasDef   bool
 	def      string
+	// linkArr and linkKey make the variable an upvar link to one element of
+	// an array. arrGone and nsGone mark an array and a namespace variable
+	// that were deleted while a link to them lived on.
+	linkArr         *variable
+	linkKey         string
+	arrGone, nsGone bool
 	// declared marks a namespace variable made by "variable", which info
 	// vars lists even before it is set.
 	declared bool
@@ -46,6 +52,15 @@ type frame struct {
 	order []string
 	// fake marks the stand-in frame EvalArgAs makes.
 	fake bool
+	// links are the names in vars that upvar linked to another variable.
+	links map[string]bool
+}
+
+func (f *frame) markLink(name string) {
+	if f.links == nil {
+		f.links = map[string]bool{}
+	}
+	f.links[name] = true
 }
 
 func newFrame(caller *frame, level int, ns *namespace) *frame {
@@ -89,13 +104,21 @@ func (in *Interp) readVar(full string, fire bool) (val string, exists bool, err 
 	if v == nil {
 		return "", false, nil
 	}
+	if v.linkArr != nil {
+		if elem {
+			return "", false, nil
+		}
+		v, idx, elem = v.linkArr, v.linkKey, true
+	}
 	if fire && v.hasTraces() {
 		if err := in.runTraces(v, name, idx, elem, "read", "can't read "+quote(full)); err != nil {
 			return "", false, err
 		}
 		// A trace may have unset the variable.
-		if v = in.lookup(name, false); v == nil {
+		if nv := in.lookup(name, false); nv == nil {
 			return "", false, nil
+		} else if nv.linkArr == nil {
+			v = nv
 		}
 	}
 	if elem {
@@ -152,6 +175,18 @@ func (in *Interp) SetVar(full, val string) error {
 	if v == nil {
 		return errorf("can't set %q: parent namespace doesn't exist", full)
 	}
+	if v.nsGone {
+		return errorf("can't set %q: upvar refers to variable in deleted namespace", full)
+	}
+	if v.linkArr != nil {
+		if elem {
+			return errorf("can't set %q: variable isn't array", full)
+		}
+		if v.linkArr.arrGone {
+			return errorf("can't set %q: upvar refers to element in deleted array", full)
+		}
+		v, idx, elem = v.linkArr, v.linkKey, true
+	}
 	if v.isConst && !(elem && v.defined) {
 		return constErr("set", full)
 	}
@@ -205,6 +240,12 @@ func (in *Interp) varDefined(full string) bool {
 	if v == nil {
 		return false
 	}
+	if v.linkArr != nil {
+		if elem {
+			return false
+		}
+		v, idx, elem = v.linkArr, v.linkKey, true
+	}
 	if elem {
 		if !v.isArray {
 			return false
@@ -230,6 +271,25 @@ func (in *Interp) UnsetVar(full string) error {
 	if m != nil {
 		v = m[tail]
 	}
+	if v != nil && v.linkArr != nil {
+		if elem {
+			return errorf("can't unset %q: variable isn't array", full)
+		}
+		tv := v.linkArr
+		if tv.arrGone || !tv.isArray {
+			return errorf("can't unset %q: no such variable", full)
+		}
+		if _, ok := tv.arr[v.linkKey]; !ok {
+			return errorf("can't unset %q: no such variable", full)
+		}
+		delete(tv.arr, v.linkKey)
+		tv.searches = nil
+		if tv.hasTraces() {
+			in.unsetTraces(tv, name, v.linkKey, true)
+		}
+		delete(tv.elemTraces, v.linkKey)
+		return nil
+	}
 	if v == nil || (!v.defined && !v.isArray) {
 		return errorf("can't unset %q: no such variable", full)
 	}
@@ -252,15 +312,26 @@ func (in *Interp) UnsetVar(full string) error {
 		return nil
 	}
 	v.declared = false
-	if in.cur != in.global && v.home != in.cur {
+	if v.isArray {
+		v.arrGone = true
+	}
+	linked := in.cur != in.global && v.home != in.cur
+	if in.cur == in.global && !strings.Contains(name, "::") && in.cur.links[tail] {
+		linked = true
+	}
+	if linked {
 		// A linked variable (global, upvar, namespace) is emptied in
-		// place so the variable it names is unset for everyone.
+		// place so the variable it names is unset for everyone, and the
+		// link stays.
 		v.val, v.defined, v.isArray, v.arr = "", false, false, nil
 	} else {
 		delete(m, tail)
 	}
 	if v.hasTraces() {
 		in.unsetAll(v, name)
+		if linked {
+			v.traces, v.elemTraces = nil, nil
+		}
 	}
 	return nil
 }

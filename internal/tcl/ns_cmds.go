@@ -378,6 +378,9 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 // unsetNSVars runs the unset traces of the variables of ns and its children
 // as the namespace is deleted, under their fully qualified names.
 func (in *Interp) unsetNSVars(ns *namespace) {
+	for _, v := range ns.vars {
+		v.nsGone = true
+	}
 	var names []string
 	for n, v := range ns.vars {
 		if v.hasTraces() {

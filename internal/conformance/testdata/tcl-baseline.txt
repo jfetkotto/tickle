@@ -41,7 +41,7 @@ split.test 18
 string.test 684
 subst.test 67
 switch.test 142
-uplevel.test 47
-upvar.test 44
-var.test 185
+uplevel.test 56
+upvar.test 62
+var.test 190
 while.test 46

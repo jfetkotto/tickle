@@ -1,6 +1,7 @@
 package tcl
 
 import (
+	"math"
 	"fmt"
 	"io"
 	"sort"
@@ -533,72 +534,115 @@ func cmdGlobal(in *Interp, c *Call) (string, error) {
 		_, tail, _ := splitQualified(n)
 		v := in.globalNS.lookupOrCreate(strings.TrimPrefix(n, "::"))
 		in.cur.vars[tail] = v
+		in.cur.markLink(tail)
 	}
 	return "", nil
 }
 
-// frameAt resolves a level argument of uplevel and upvar: "#n" is absolute,
-// a plain number is relative to the current frame.
-func (in *Interp) frameAt(spec string) (*frame, bool) {
-	if strings.HasPrefix(spec, "#") {
-		n, err := strconv.Atoi(spec[1:])
-		if err != nil || n < 0 {
-			return nil, false
+// levelFrame reads a level argument of uplevel and upvar. isLevel is false
+// when the word does not look like a level at all, so a caller that makes the
+// level optional treats it as the first word of the command.
+func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
+	bad := errorf("bad level %q", spec)
+	if spec == "" {
+		return nil, false, nil
+	}
+	intOf := func(s string) (int, bool) {
+		n, ok := parseNumber(s)
+		if !ok || !n.isInt() || !n.big().IsInt64() {
+			return 0, false
+		}
+		v := n.big().Int64()
+		if v < math.MinInt32 || v > math.MaxInt32 {
+			return 0, false
+		}
+		return int(v), true
+	}
+	switch {
+	case spec[0] == '#':
+		n, ok := intOf(spec[1:])
+		if !ok || n < 0 {
+			return nil, true, bad
 		}
 		for f := in.cur; f != nil; f = f.caller {
 			if f.level == n {
-				return f, true
+				return f, true, nil
 			}
 		}
-		return nil, false
+		return nil, true, bad
+	case spec[0] >= '0' && spec[0] <= '9', spec[0] == '-' && len(spec) > 1 && spec[1] >= '0' && spec[1] <= '9':
+		n, ok := intOf(spec)
+		if !ok {
+			if pn, isNum := parseNumber(spec); !isNum || !pn.isInt() {
+				return nil, false, nil
+			}
+		}
+		if !ok || n < 0 {
+			return nil, true, bad
+		}
+		f := in.cur
+		for ; n > 0 && f != nil; n-- {
+			f = f.caller
+		}
+		if f == nil {
+			return nil, true, bad
+		}
+		return f, true, nil
 	}
-	n, err := strconv.Atoi(spec)
-	if err != nil || n < 0 {
-		return nil, false
-	}
-	f := in.cur
-	for ; n > 0 && f != nil; n-- {
-		f = f.caller
-	}
-	return f, f != nil
+	return nil, false, nil
 }
 
-func looksLikeLevel(s string) bool {
-	if s == "" {
-		return false
-	}
-	if s[0] == '#' {
-		s = s[1:]
-	}
-	_, err := strconv.Atoi(s)
-	return err == nil && s != ""
+// frameAt resolves a level argument: "#n" is absolute, a plain number is
+// relative to the current frame.
+func (in *Interp) frameAt(spec string) (*frame, bool) {
+	f, _, err := in.levelFrame(spec)
+	return f, err == nil && f != nil
 }
 
 func cmdUpvar(in *Interp, c *Call) (string, error) {
 	args := c.Args[1:]
-	level := "1"
-	if len(args)%2 == 1 && looksLikeLevel(args[0]) {
-		level, args = args[0], args[1:]
-	}
-	if len(args) < 2 || len(args)%2 != 0 {
+	if len(args) < 2 {
 		return "", wrongArgs("upvar ?level? otherVar localVar ?otherVar localVar ...?")
 	}
-	f, ok := in.frameAt(level)
-	if !ok {
-		return "", errorf("bad level %q", level)
+	f := in.cur.caller
+	if len(args)%2 == 0 && f == nil {
+		return "", errorf("bad level \"1\"")
+	}
+	if len(args)%2 == 1 {
+		lf, isLevel, err := in.levelFrame(args[0])
+		if err != nil {
+			return "", err
+		}
+		if !isLevel {
+			return "", errorf("bad level %q", args[0])
+		}
+		f, args = lf, args[1:]
 	}
 	for i := 0; i < len(args); i += 2 {
-		saved := in.cur
-		in.cur = f
-		v := in.lookup(args[i], true)
-		in.cur = saved
-		if v == nil {
-			return "", errorf("bad variable name %q", args[i])
-		}
-		local := args[i+1]
+		other, local := args[i], args[i+1]
 		if _, _, elem := splitVarName(local); elem {
 			return "", errorf("bad variable name %q: can't create a scalar variable that looks like an array element", local)
 		}
+		// The target is found from the frame the level names.
+		saved := in.cur
+		in.cur = f
+		oname, oidx, oelem := splitVarName(other)
+		v := in.lookup(oname, true)
+		in.cur = saved
+		if v == nil {
+			return "", errorf("bad variable name %q", other)
+		}
+		if oelem {
+			if v.linkArr != nil || v.defined {
+				return "", errorf("can't upvar from variable %q: variable isn't array", other)
+			}
+			if !v.isArray {
+				v.isArray, v.arr = true, map[string]string{}
+			}
+			v = &variable{linkArr: v, linkKey: oidx}
+		}
+		localMap, ltail := in.cur.vars, local
+		localNS := (*namespace)(nil)
 		if qual, tail, q := splitQualified(local); q {
 			var ns *namespace
 			if qual == "" {
@@ -609,32 +653,57 @@ func cmdUpvar(in *Interp, c *Call) (string, error) {
 			if ns == nil {
 				return "", errorf("can't create %q: parent namespace doesn't exist", local)
 			}
-			ns.vars[tail] = v
-			continue
+			localMap, ltail, localNS = ns.vars, tail, ns
 		}
-		in.cur.vars[local] = v
+		if (in.cur.nsFrame || in.cur == in.global) && localNS == nil && !oelem && v.home != nil && v.home.procName != "" {
+			return "", errorf("bad variable name %q: can't create namespace variable that refers to procedure variable", local)
+		}
+		if existing := localMap[ltail]; existing != nil && existing != v && localNS == nil && !in.cur.links[ltail] {
+			if existing.defined || existing.isArray {
+				return "", errorf("variable %q already exists", local)
+			}
+			if existing.hasTraces() {
+				return "", errorf("variable %q has traces: can't use for upvar", local)
+			}
+		}
+		if existing := localMap[ltail]; existing != nil && existing == v && localNS == nil {
+			if in.cur.links[ltail] {
+				continue
+			}
+			e := errorf("can't upvar from variable to itself")
+			e.ErrorCode = "TCL UPVAR SELF"
+			return "", e
+		}
+		localMap[ltail] = v
+		if localNS == nil {
+			in.cur.markLink(ltail)
+		}
 	}
 	return "", nil
 }
 
 func cmdUplevel(in *Interp, c *Call) (string, error) {
 	args := c.Args[1:]
-	level := "1"
-	if len(args) > 1 && looksLikeLevel(args[0]) {
-		level, args = args[0], args[1:]
-	}
 	if len(args) == 0 {
 		return "", wrongArgs("uplevel ?level? command ?arg ...?")
 	}
-	f, ok := in.frameAt(level)
-	if !ok {
-		return "", errorf("bad level %q", level)
+	f := in.cur.caller
+	lf, isLevel, err := in.levelFrame(args[0])
+	if err != nil {
+		return "", err
+	}
+	if isLevel {
+		f, args = lf, args[1:]
+		if len(args) == 0 {
+			return "", wrongArgs("uplevel ?level? command ?arg ...?")
+		}
+	} else if f == nil {
+		return "", errorf("bad level \"1\"")
 	}
 	saved := in.cur
 	in.cur = f
 	defer func() { in.cur = saved }()
 	var r string
-	var err error
 	if len(args) == 1 {
 		r, err = in.evalBody(c, len(c.Args)-1)
 	} else {

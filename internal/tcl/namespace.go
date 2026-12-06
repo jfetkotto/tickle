@@ -231,6 +231,7 @@ func cmdVariable(in *Interp, c *Call) (string, error) {
 		}
 		if !in.cur.nsFrame && in.cur != in.global {
 			in.cur.vars[tail] = v
+			in.cur.markLink(tail)
 		}
 	}
 	return "", nil
