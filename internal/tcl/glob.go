@@ -56,9 +56,10 @@ func glob(p, s string) bool {
 			}
 			p, s = rest, s[w:]
 		case '\\':
-			if len(p) > 1 {
-				p = p[1:]
+			if len(p) == 1 {
+				return false
 			}
+			p = p[1:]
 			fallthrough
 		default:
 			if s == "" {
