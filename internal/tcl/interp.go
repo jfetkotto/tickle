@@ -271,6 +271,12 @@ func New(opts Options) *Interp {
 	in.Register("package", cmdPackage)
 	registerEvents(in)
 	in.registerOO()
+	for _, sub := range infoSubs {
+		sub := sub
+		in.Register("tcl::info::"+sub, func(in *Interp, c *Call) (string, error) {
+			return cmdInfo(in, &Call{Args: append([]string{"info", sub}, c.Args[1:]...), Cmd: c.Cmd, Pos: c.Pos})
+		})
+	}
 	registerEncoding(in)
 	registerTime(in)
 	for k, v := range map[string]string{

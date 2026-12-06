@@ -312,7 +312,7 @@ func (in *Interp) commandsIn(ns *namespace) map[string]*command {
 	out := map[string]*command{}
 	p := ns.prefix()
 	for k, cmd := range in.cmds {
-		if !strings.HasPrefix(k, p) {
+		if !strings.HasPrefix(k, p) || strings.HasPrefix(k, "\x00") {
 			continue
 		}
 		rest := k[len(p):]

@@ -439,12 +439,15 @@ func (in *Interp) deleteNS(ns *namespace) {
 	prefix := ns.prefix()
 	for k, cmd := range in.cmds {
 		if strings.HasPrefix(k, prefix) || (cmd.ensemble != nil && cmd.ensemble.ns.dead) {
+			if cur, ok := in.cmds[k]; !ok || cur != cmd {
+				continue
+			}
+			in.fireCommandTraces(cmd, k, "", "delete")
 			if cmd.onDelete != nil {
 				cmd.onDelete()
 			}
 			if cur, ok := in.cmds[k]; ok && cur == cmd {
 				delete(in.cmds, k)
-				in.fireCommandTraces(cmd, k, "", "delete")
 			}
 		}
 	}

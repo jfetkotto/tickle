@@ -148,9 +148,6 @@ func (in *Interp) findCmd(name string) (*command, string, bool) {
 	}
 	// Then the namespaces on the path, then the global namespace.
 	for _, pn := range in.cur.ns.path {
-		if pn.dead {
-			continue
-		}
 		if c, ok := in.cmds[pn.prefix()+name]; ok {
 			return c, pn.prefix() + name, true
 		}
