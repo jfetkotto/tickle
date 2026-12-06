@@ -107,6 +107,20 @@ type CommandSub struct {
 	Pos    diag.Position
 }
 
+// QuotedString is a "quoted string" part returned by ParseSubst. In a script a
+// quoted word is a Word of kind Quoted instead.
+type QuotedString struct {
+	Parts []Part
+}
+
+func (p *QuotedString) Position() diag.Position {
+	if len(p.Parts) > 0 {
+		return p.Parts[0].Position()
+	}
+	return diag.Position{}
+}
+func (*QuotedString) part() {}
+
 func (p *Literal) Position() diag.Position    { return p.Pos }
 func (p *VarRef) Position() diag.Position     { return p.Pos }
 func (p *CommandSub) Position() diag.Position { return p.Pos }
