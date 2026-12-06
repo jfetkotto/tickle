@@ -40,7 +40,7 @@ func TestParseShapes(t *testing.T) {
 		{"expand needs a word", "a {*} b", `(cmd (bare "a") (braced "*") (bare "b"))`},
 		{"backslash escapes", `a \n\t\\\$`, `(cmd (bare "a") (bare "\n\t\\$"))`},
 		{"backslash octal and hex", `a \101\x42\x43`, `(cmd (bare "a") (bare "ABC"))`},
-		{"hex is greedy", `a \x42C`, `(cmd (bare "a") (bare ","))`},
+		{"hex is two digits", `a \x42C`, `(cmd (bare "a") (bare "BC"))`},
 		{"backslash unicode", "a \\u00e9\\U0001F600", `(cmd (bare "a") (bare "é😀"))`},
 		{"backslash newline separates", "a \\\n b", `(cmd (bare "a") (bare "b"))`},
 		{"backslash newline in quotes", "a \"x\\\n   y\"", `(cmd (bare "a") (quoted "x y"))`},

@@ -494,7 +494,8 @@ func (p *parser) backslash() string {
 		}
 		return " "
 	case 'x':
-		n, digits := p.hex(p.pos+1, -1)
+		// Two digits at most, as in Tcl 9 (Tcl 8.6 took any number).
+		n, digits := p.hex(p.pos+1, 2)
 		if digits == 0 {
 			p.pos++
 			return "x"
@@ -519,9 +520,15 @@ func (p *parser) backslash() string {
 		return runeString(n)
 	}
 	if c >= '0' && c <= '7' {
+		// Up to three digits, but a third digit that would take the value
+		// past \377 is left as ordinary text (as tclsh does).
 		n, i := 0, 0
 		for i < 3 && p.pos+i < len(p.src) && p.src[p.pos+i] >= '0' && p.src[p.pos+i] <= '7' {
-			n = n*8 + int(p.src[p.pos+i]-'0')
+			next := n*8 + int(p.src[p.pos+i]-'0')
+			if next > 0377 {
+				break
+			}
+			n = next
 			i++
 		}
 		p.pos += i
