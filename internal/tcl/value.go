@@ -169,11 +169,20 @@ func parseNumber(s string) (num, bool) {
 	if err != nil && !math.IsInf(f, 0) {
 		return num{}, false
 	}
+	if f == 0 {
+		// Tcl reads anything from the 17 digit form of half the smallest
+		// denormal upwards as that denormal rather than rounding it to zero.
+		if bf, _, err := big.ParseFloat(strings.ReplaceAll(body, "_", ""), 10, 200, big.ToNearestEven); err == nil && bf.Cmp(halfMinDenormal) >= 0 {
+			f = math.SmallestNonzeroFloat64
+		}
+	}
 	if neg {
 		f = -f
 	}
 	return floatNum(f), true
 }
+
+var halfMinDenormal, _, _ = big.ParseFloat("2.4703282292062327e-324", 10, 200, big.ToNearestEven)
 
 func validDigits(s string, base int) bool {
 	if s == "" || s[0] == '_' || s[len(s)-1] == '_' {
@@ -239,14 +248,22 @@ func looksLikeFloat(s string) bool {
 // parseBool reads a Tcl boolean: a number (nonzero is true) or one of the
 // words true/false/yes/no/on/off, in any case.
 func parseBool(s string) (val, ok bool) {
-	t := strings.ToLower(strings.TrimSpace(s))
-	switch t {
-	case "true", "yes", "on":
-		return true, true
-	case "false", "no", "off":
-		return false, true
+	if t := strings.ToLower(s); t != "" {
+		// Any unambiguous abbreviation of a boolean word counts.
+		for _, w := range [...]struct {
+			word string
+			b    bool
+		}{{"true", true}, {"yes", true}, {"on", true}, {"false", false}, {"no", false}, {"off", false}} {
+			if strings.HasPrefix(w.word, t) {
+				// "o" starts both "on" and "off".
+				if t == "o" {
+					break
+				}
+				return w.b, true
+			}
+		}
 	}
-	if n, ok := parseNumber(t); ok {
+	if n, ok := parseNumber(strings.ToLower(s)); ok {
 		if n.k == kFloat {
 			return n.f != 0, true
 		}

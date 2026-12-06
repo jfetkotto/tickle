@@ -14,7 +14,7 @@ import (
 func registerMisc(in *Interp) {
 	for name, fn := range map[string]CmdFunc{
 		"format": cmdFormat, "scan": cmdScan, "subst": cmdSubst, "try": cmdTry,
-		"throw": cmdThrow, "apply": cmdApply, "file": cmdFile,
+		"throw": cmdThrow, "apply": cmdApply, "file": cmdFile, "binary": cmdBinary, "fpclassify": cmdFpclassify,
 		"tcl::build-info": func(in *Interp, c *Call) (string, error) {
 			if len(c.Args) > 1 {
 				return "0", nil
@@ -875,4 +875,28 @@ func fieldWidth(spec string) int {
 	}
 	n, _ := strconv.Atoi(spec[i:])
 	return n
+}
+
+func cmdFpclassify(in *Interp, c *Call) (string, error) {
+	if err := checkArgs(c, 1, 1, "fpclassify floatValue"); err != nil {
+		return "", err
+	}
+	n, ok := parseNumber(c.Args[1])
+	if !ok {
+		e := errorf("expected number but got %q", c.Args[1])
+		e.ErrorCode = "TCL VALUE NUMBER"
+		return "", e
+	}
+	f := n.float()
+	switch {
+	case math.IsNaN(f):
+		return "nan", nil
+	case math.IsInf(f, 0):
+		return "infinite", nil
+	case f == 0:
+		return "zero", nil
+	case math.Abs(f) < 2.2250738585072014e-308:
+		return "subnormal", nil
+	}
+	return "normal", nil
 }

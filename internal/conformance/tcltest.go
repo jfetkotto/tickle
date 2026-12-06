@@ -50,7 +50,6 @@ func (s *shim) install() {
 	reg := func(name string, fn tcl.CmdFunc) {
 		in.Register("tcltest::"+name, fn)
 	}
-	installBinary(in)
 	reg("test", s.test)
 	reg("testConstraint", s.testConstraint)
 	reg("cleanupTests", func(*tcl.Interp, *tcl.Call) (string, error) { return "", nil })

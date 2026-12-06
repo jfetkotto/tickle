@@ -48,6 +48,9 @@ var (
 )
 
 func errorf(format string, args ...any) *Exception {
+	// Tcl quotes a value in an error message with plain double quotes, without
+	// escaping what is inside, so %q is printed as "%s".
+	format = strings.ReplaceAll(format, "%q", `"%s"`)
 	return &Exception{Code: CodeError, Value: fmt.Sprintf(format, args...), ErrorCode: "NONE"}
 }
 

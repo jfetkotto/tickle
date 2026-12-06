@@ -10,8 +10,8 @@ concat.test 9
 dict.test 298
 error.test 142
 eval.test 11
-expr-old.test 401
-expr.test 661
+expr-old.test 430
+expr.test 2125
 for.test 55
 foreach.test 40
 format.test 220
@@ -32,13 +32,13 @@ lset.test 0
 namespace.test 130
 parse.test 19
 proc-old.test 53
-proc.test 13
+proc.test 15
 regexp.test 217
 scan.test 126
 set-old.test 85
 set.test 59
 split.test 18
-string.test 438
+string.test 475
 subst.test 27
 switch.test 77
 uplevel.test 46
