@@ -205,6 +205,21 @@ func (in *Interp) Commands() []string {
 	return out
 }
 
+// Resolver returns the interpreter's file resolver, which is never nil: when
+// the host gave none it returns one that refuses every read.
+func (in *Interp) Resolver() Resolver {
+	if in.opts.Resolver == nil {
+		return refuseResolver{}
+	}
+	return in.opts.Resolver
+}
+
+type refuseResolver struct{}
+
+func (refuseResolver) ReadFile(path, from string) (string, string, error) {
+	return "", "", errorf("no such file or directory")
+}
+
 // File is the file being evaluated.
 func (in *Interp) File() string { return in.file }
 
@@ -244,6 +259,12 @@ func (in *Interp) topLevel(r string, err error) (string, error) {
 		return "", &Exception{Code: e.ReturnCode, Value: e.Value}
 	}
 	return r, err
+}
+
+// RunFile is EvalFile with the top-level rules of Run.
+func (in *Interp) RunFile(file, text string) (string, error) {
+	r, err := in.EvalFile(file, text)
+	return in.topLevel(r, err)
 }
 
 // EvalFile evaluates text as the contents of file, so positions refer to it.
