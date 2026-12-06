@@ -152,22 +152,24 @@ func (in *Interp) registerOODefine() {
 		})
 		reg(ns, "private", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			if len(c.Args) < 2 {
-				return "", wrongArgs("private method|variable ...")
+				return "", d.wrong("private cmdName ?arg ...?")
 			}
-			switch c.Args[1] {
-			case "method":
-				sub := &Call{Args: c.Args[1:], words: nil}
-				return in.ooDefMethod(d, sub, true)
-			case "variable":
-				return in.ooDefVariable(d, c.Args[2:], true)
+			sub := *d
+			sub.priv = true
+			if len(c.Args) == 2 {
+				return in.ooDefineScript(&sub, c.Args[1])
 			}
-			return in.Eval(JoinList(c.Args[1:]))
+			call := &Call{Args: c.Args[1:], Cmd: c.Cmd, Pos: c.Pos, expanded: true}
+			if !c.expanded && c.Cmd != nil && len(c.Cmd.Words) > 1 {
+				call.words = c.Cmd.Words[1:]
+			}
+			return in.ooDefineRun(&sub, func() (string, error) { return in.invoke(call) })
 		})
 		reg(ns, "forward", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
 			if len(c.Args) < 3 {
 				return "", d.wrong("forward name cmdName ?arg ...?")
 			}
-			in.ooAddMethod(d, &ooMethod{name: c.Args[1], forward: append([]string(nil), c.Args[2:]...), public: ooVisibleByName(c.Args[1]), kind: "forward"})
+			in.ooAddMethod(d, &ooMethod{name: c.Args[1], forward: append([]string(nil), c.Args[2:]...), public: ooVisibleByName(c.Args[1]) && !d.priv, private: d.priv, kind: "forward"})
 			return "", nil
 		})
 		reg(ns, "export", obj, func(in *Interp, d *ooDef, c *Call) (string, error) {
@@ -336,6 +338,7 @@ func (in *Interp) ooDefMethod(d *ooDef, c *Call, private bool) (string, error) {
 	if len(a) != 3 && len(a) != 4 {
 		return "", d.wrong("method name ?option? args body")
 	}
+	private = private || d.priv
 	pub, priv := ooVisibleByName(a[0]), private
 	argIdx := 1
 	if len(a) == 4 {
@@ -367,11 +370,14 @@ func (in *Interp) ooDefVariable(d *ooDef, names []string, private bool) (string,
 			return "", errorf("variable name %q illegal: must not contain namespace separator", n)
 		}
 	}
+	private = private || d.priv
 	switch {
 	case d.cls != nil && private:
 		d.cls.privVars = append(d.cls.privVars, names...)
 	case d.cls != nil:
 		d.cls.vars = names
+	case private:
+		d.obj.privVars = append(d.obj.privVars, names...)
 	default:
 		d.obj.vars = names
 	}
@@ -407,6 +413,7 @@ func (in *Interp) ooExport(d *ooDef, names []string, on bool) (string, error) {
 			ms[n] = m
 		}
 		m.public = on
+		m.private = false
 	}
 	return "", nil
 }
@@ -830,6 +837,9 @@ func (in *Interp) ooInfoObject(sub string, a []string) (string, error) {
 		}
 		return JoinList(o.listMethods(all, scopes)), nil
 	case "variables":
+		if len(a) > 1 && a[1] == "-private" {
+			return JoinList(o.privVars), nil
+		}
 		return JoinList(o.vars), nil
 	case "vars":
 		var out []string
@@ -929,6 +939,9 @@ func (in *Interp) ooInfoClass(sub string, a []string) (string, error) {
 		}
 		return JoinList(out), nil
 	case "variables":
+		if len(a) > 1 && a[1] == "-private" {
+			return JoinList(cl.privVars), nil
+		}
 		return JoinList(cl.vars), nil
 	case "constructor":
 		if cl.ctor == nil {
