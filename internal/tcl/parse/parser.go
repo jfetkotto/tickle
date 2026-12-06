@@ -217,6 +217,11 @@ func (p *parser) command(inBracket bool) *Command {
 	if last > len(p.src) {
 		last = len(p.src)
 	}
+	if p.eof() && !inBracket {
+		// A command that runs to the end of its script keeps the blanks
+		// after its last word, as Tcl reports it.
+		last = p.pos
+	}
 	c.Text = p.src[start:last]
 	if len(c.Words) == 0 {
 		return nil
