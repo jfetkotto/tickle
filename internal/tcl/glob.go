@@ -14,66 +14,66 @@ func globMatch(pattern, s string, nocase bool) bool {
 	return glob(pattern, s)
 }
 
+// glob matches without backtracking into earlier stars: a mismatch moves the
+// most recent star on by one character, so the work is O(len(p)*len(s)).
 func glob(p, s string) bool {
-	for len(p) > 0 {
-		switch p[0] {
-		case '*':
+	var starP, starS string
+	haveStar := false
+	for {
+		if len(p) > 0 && p[0] == '*' {
 			for len(p) > 0 && p[0] == '*' {
 				p = p[1:]
 			}
 			if p == "" {
 				return true
 			}
-			for i := 0; i <= len(s); {
-				if glob(p, s[i:]) {
-					return true
-				}
-				if i == len(s) {
-					break
-				}
-				_, w := utf8.DecodeRuneInString(s[i:])
-				i += w
-			}
-			return false
-		case '?':
-			if s == "" {
-				return false
-			}
-			_, w := utf8.DecodeRuneInString(s)
-			p, s = p[1:], s[w:]
-		case '[':
-			if s == "" {
-				return false
-			}
-			r, w := utf8.DecodeRuneInString(s)
-			ok, rest, valid := matchClass(p[1:], r)
-			if !valid {
-				// An unterminated class matches like a literal "[" at its end.
-				return false
-			}
-			if !ok {
-				return false
-			}
-			p, s = rest, s[w:]
-		case '\\':
-			if len(p) == 1 {
-				return false
-			}
-			p = p[1:]
-			fallthrough
-		default:
-			if s == "" {
-				return false
-			}
-			pr, pw := utf8.DecodeRuneInString(p)
-			sr, sw := utf8.DecodeRuneInString(s)
-			if pr != sr {
-				return false
-			}
-			p, s = p[pw:], s[sw:]
+			starP, starS, haveStar = p, s, true
+			continue
 		}
+		if p == "" && s == "" {
+			return true
+		}
+		if rp, rs, ok := globStep(p, s); ok {
+			p, s = rp, rs
+			continue
+		}
+		if !haveStar || starS == "" {
+			return false
+		}
+		_, w := utf8.DecodeRuneInString(starS)
+		starS = starS[w:]
+		p, s = starP, starS
 	}
-	return s == ""
+}
+
+// globStep matches one pattern item (not a star) against the front of s.
+func globStep(p, s string) (rp, rs string, ok bool) {
+	if p == "" || s == "" {
+		return "", "", false
+	}
+	switch p[0] {
+	case '?':
+		_, w := utf8.DecodeRuneInString(s)
+		return p[1:], s[w:], true
+	case '[':
+		r, w := utf8.DecodeRuneInString(s)
+		matched, rest, valid := matchClass(p[1:], r)
+		if !valid || !matched {
+			return "", "", false
+		}
+		return rest, s[w:], true
+	case '\\':
+		if len(p) == 1 {
+			return "", "", false
+		}
+		p = p[1:]
+	}
+	pr, pw := utf8.DecodeRuneInString(p)
+	sr, sw := utf8.DecodeRuneInString(s)
+	if pr != sr {
+		return "", "", false
+	}
+	return p[pw:], s[sw:], true
 }
 
 // matchClass matches r against the class body that follows "[" and returns

@@ -228,12 +228,14 @@ type Interp struct {
 
 	procScripts map[*procDef]*scriptT
 
-	lastResult string
-	litPos     map[string]litLoc
-	child      *childState
-	curCoro    *coro
-	pkg        *pkgState
-	rng        *rngState
+	lastResult  string
+	litPos      map[string]litLoc
+	child       *childState
+	curCoro     *coro
+	pkg         *pkgState
+	ev          *eventState
+	sysEncoding string
+	rng         *rngState
 }
 
 // New returns an interpreter with the core commands registered.
@@ -262,6 +264,9 @@ func New(opts Options) *Interp {
 	registerMathCommands(in)
 	registerCoro(in)
 	in.Register("package", cmdPackage)
+	registerEvents(in)
+	registerEncoding(in)
+	registerTime(in)
 	for k, v := range map[string]string{
 		"platform": "unix", "os": "Linux", "osVersion": "0", "machine": "x86_64",
 		"byteOrder": "littleEndian", "wordSize": "8", "pointerSize": "8",

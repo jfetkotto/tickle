@@ -541,6 +541,9 @@ func (in *Interp) stringIs(a []string) (string, error) {
 		chcomp = func(r rune) bool { return r < 128 && hexVal(byte(r)) >= 0 }
 	case "boolean", "true", "false":
 		b, ok := parseBool(s)
+		if _, isNum := parseNumber(s); ok && isNum && s != "0" && s != "1" {
+			ok = false
+		}
 		switch {
 		case !ok:
 			result = !strict && s == ""

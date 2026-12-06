@@ -10,6 +10,8 @@ import (
 type varTrace struct {
 	ops string // some of "array", "read", "write", "unset"
 	cmd string
+	// fn, when set, is called in place of running cmd (vwait uses it).
+	fn func()
 }
 
 func (t *varTrace) has(op string) bool {
@@ -70,6 +72,10 @@ func (in *Interp) runTraces(v *variable, name, idx string, elem bool, op, prefix
 func (in *Interp) callTrace(t *varTrace, name, idx string, elem bool, op string) error {
 	if !elem {
 		idx = ""
+	}
+	if t.fn != nil {
+		t.fn()
+		return nil
 	}
 	// The command is a script to which the three arguments are appended.
 	_, err := in.Eval(t.cmd + " " + JoinList([]string{name, idx, op}))
@@ -272,6 +278,9 @@ func (in *Interp) traceInfo(kind, name string) (string, error) {
 			l = v.elemTraces[idx]
 		}
 		for _, t := range l {
+			if t.fn != nil {
+				continue
+			}
 			out = append(out, JoinList([]string{t.ops, t.cmd}))
 		}
 		return JoinList(out), nil

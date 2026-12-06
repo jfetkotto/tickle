@@ -38,10 +38,10 @@ scan.test 184
 set-old.test 152
 set.test 63
 split.test 18
-string.test 689
+string.test 693
 subst.test 67
 switch.test 144
 uplevel.test 56
 upvar.test 62
-var.test 190
+var.test 191
 while.test 46

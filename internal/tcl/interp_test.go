@@ -1,11 +1,13 @@
 package tcl
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 )
 
 // run evaluates script and returns "<code> <result>" the way
@@ -184,7 +186,9 @@ func tclsh(t *testing.T, script string) string {
 	if err := os.WriteFile(path, []byte(prog), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("tclsh", path, script).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "tclsh", path, script).CombinedOutput()
 	if err != nil {
 		return "tclsh failed: " + string(out)
 	}
