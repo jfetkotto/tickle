@@ -1,9 +1,9 @@
 package tcl
 
 import (
-	"math"
 	"fmt"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
