@@ -89,6 +89,12 @@ func (in *Interp) unsetTraces(v *variable, name, idx string, elem bool) {
 		return
 	}
 	list := v.collect(idx, elem, "unset")
+	// Traces are cleared before they run, so one may add a new trace.
+	if elem {
+		delete(v.elemTraces, idx)
+	} else {
+		v.traces = nil
+	}
 	v.tracing = true
 	defer func() { v.tracing = false }()
 	for _, t := range list {

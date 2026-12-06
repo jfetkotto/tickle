@@ -321,8 +321,9 @@ func (in *Interp) UnsetVar(full string) error {
 		v.searches = nil
 		if v.hasTraces() {
 			in.unsetTraces(v, name, idx, true)
+		} else {
+			delete(v.elemTraces, idx)
 		}
-		delete(v.elemTraces, idx)
 		return nil
 	}
 	v.declared = false
@@ -345,10 +346,11 @@ func (in *Interp) UnsetVar(full string) error {
 		delete(m, tail)
 	}
 	if v.hasTraces() {
-		in.unsetAll(v, name)
+		tmp := &variable{traces: v.traces, elemTraces: v.elemTraces, isArray: v.isArray}
 		if linked {
 			v.traces, v.elemTraces = nil, nil
 		}
+		in.unsetAll(tmp, name)
 	}
 	return nil
 }
