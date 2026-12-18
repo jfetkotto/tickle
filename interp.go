@@ -416,6 +416,18 @@ func (in *Interp) EvalFile(file, text string) (string, error) {
 	return in.evalScriptUnit(s)
 }
 
+// EvalCommand evaluates one command that the host has already parsed, such as
+// an element of Script.Commands from parse.Parse. It is for a host that runs a
+// file command by command, to carry on after one fails, without having each
+// command parsed again. cmd must not be changed afterwards. Call it from a
+// command run by EvalFile, so that cmd's positions are in the current file.
+func (in *Interp) EvalCommand(cmd *parse.Command) (string, error) {
+	if cmd == nil {
+		return "", nil
+	}
+	return in.evalScriptUnit(&parse.Script{Commands: []*parse.Command{cmd}, Pos: cmd.Pos, BaseLine: cmd.Pos.Line})
+}
+
 // evalSourceAt evaluates text that sits at a known place in a file, as the
 // literal body of "interp eval" does, so its frames report that place.
 func (in *Interp) evalSourceAt(file, text string, line, char int, conts []int) (string, error) {
