@@ -112,8 +112,8 @@ func isTclSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f'
 }
 
-// parseNumber reads s as a Tcl number: decimal, 0x, 0o and 0b integers (with
-// "_" between digits, as in Tcl 9), and doubles including Inf and NaN.
+// parseNumber reads s as a Tcl 8.6 number: decimal, leading-zero octal, 0x,
+// 0o and 0b integers, and doubles including Inf and NaN.
 // Surrounding whitespace is allowed. It reports false for anything else.
 func parseNumber(s string) (num, bool) {
 	s = strings.TrimFunc(s, func(r rune) bool { return r < utf8.RuneSelf && isTclSpace(byte(r)) })
@@ -139,14 +139,14 @@ func parseNumber(s string) (num, bool) {
 			base, digits = 8, body[2:]
 		case 'b', 'B':
 			base, digits = 2, body[2:]
-		case 'd', 'D':
-			if validDigits(body[2:], 10) {
-				digits = body[2:]
-			}
 		}
 	}
+	if base == 10 && len(body) > 1 && body[0] == '0' && validDigits(body, 10) {
+		// Tcl 8.6 reads a leading zero as octal, so 08 is not a number.
+		base, digits = 8, body[1:]
+	}
 	if validDigits(digits, base) {
-		b, ok := new(big.Int).SetString(strings.ReplaceAll(digits, "_", ""), base)
+		b, ok := new(big.Int).SetString(digits, base)
 		if ok {
 			if neg {
 				b.Neg(b)
@@ -169,14 +169,14 @@ func parseNumber(s string) (num, bool) {
 	if !looksLikeFloat(body) {
 		return num{}, false
 	}
-	f, err := strconv.ParseFloat(strings.ReplaceAll(body, "_", ""), 64)
+	f, err := strconv.ParseFloat(body, 64)
 	if err != nil && !math.IsInf(f, 0) {
 		return num{}, false
 	}
 	if f == 0 {
 		// Tcl reads anything from the 17 digit form of half the smallest
 		// denormal upwards as that denormal rather than rounding it to zero.
-		if bf, _, err := big.ParseFloat(strings.ReplaceAll(body, "_", ""), 10, 200, big.ToNearestEven); err == nil && bf.Cmp(halfMinDenormal) >= 0 {
+		if bf, _, err := big.ParseFloat(body, 10, 200, big.ToNearestEven); err == nil && bf.Cmp(halfMinDenormal) >= 0 {
 			f = math.SmallestNonzeroFloat64
 		}
 	}
@@ -189,7 +189,7 @@ func parseNumber(s string) (num, bool) {
 var halfMinDenormal, _, _ = big.ParseFloat("2.4703282292062327e-324", 10, 200, big.ToNearestEven)
 
 func validDigits(s string, base int) bool {
-	if s == "" || s[0] == '_' || s[len(s)-1] == '_' {
+	if s == "" {
 		return false
 	}
 	for i := 0; i < len(s); i++ {
@@ -202,8 +202,6 @@ func validDigits(s string, base int) bool {
 			d = int(c-'a') + 10
 		case c >= 'A' && c <= 'F':
 			d = int(c-'A') + 10
-		case c == '_' && s[i-1] != '_':
-			continue
 		default:
 			return false
 		}
@@ -218,13 +216,13 @@ func validDigits(s string, base int) bool {
 // the shape strconv.ParseFloat would also take as hex, "inf" or "nan".
 func looksLikeFloat(s string) bool {
 	i, digits := 0, 0
-	for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '_') {
+	for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 		i++
 		digits++
 	}
 	if i < len(s) && s[i] == '.' {
 		i++
-		for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '_') {
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
 			i++
 			digits++
 		}

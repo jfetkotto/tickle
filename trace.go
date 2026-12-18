@@ -10,8 +10,18 @@ import (
 type varTrace struct {
 	ops string // some of "array", "read", "write", "unset"
 	cmd string
+	// legacy traces come from "trace variable" and are called with one-letter
+	// operations.
+	legacy bool
 	// fn, when set, is called in place of running cmd (vwait uses it).
 	fn func()
+}
+
+func (t *varTrace) opName(op string) string {
+	if t.legacy && len(op) > 0 {
+		return op[:1]
+	}
+	return op
 }
 
 func (t *varTrace) has(op string) bool {
@@ -101,7 +111,7 @@ func (in *Interp) callTrace(t *varTrace, name, idx string, elem bool, op string)
 		return nil
 	}
 	// The command is a script to which the three arguments are appended.
-	_, err := in.nonNRE(func() (string, error) { return in.Eval(t.cmd + " " + JoinList([]string{name, idx, op})) })
+	_, err := in.nonNRE(func() (string, error) { return in.Eval(t.cmd + " " + JoinList([]string{name, idx, t.opName(op)})) })
 	return err
 }
 
@@ -207,12 +217,14 @@ func cmdTrace(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("trace option ?arg ...?")
 	}
-	sub, err := matchWord(c.Args[1], []string{"add", "info", "remove"}, "option", true)
+	sub, err := matchWord(c.Args[1], []string{"add", "info", "remove", "variable", "vdelete", "vinfo"}, "option", true)
 	if err != nil {
 		return "", err
 	}
 	a := c.Args[2:]
 	switch sub {
+	case "variable", "vdelete", "vinfo":
+		return in.legacyTrace(sub, a)
 	case "add", "remove", "info":
 		if len(a) < 1 {
 			if sub == "info" {
@@ -247,13 +259,49 @@ func cmdTrace(in *Interp, c *Call) (string, error) {
 	return "", nil
 }
 
+// legacyTrace implements the Tcl 8.6 "trace variable", "trace vdelete" and
+// "trace vinfo" forms, whose operations are letters from "rwua".
+func (in *Interp) legacyTrace(sub string, a []string) (string, error) {
+	if sub == "vinfo" {
+		if len(a) != 1 {
+			return "", wrongArgs("trace vinfo name")
+		}
+		return in.traceInfo("variable", a[0])
+	}
+	if len(a) != 3 {
+		return "", wrongArgs("trace " + sub + " name ops command")
+	}
+	var ops []string
+	for _, ch := range a[1] {
+		switch ch {
+		case 'r':
+			ops = append(ops, "read")
+		case 'w':
+			ops = append(ops, "write")
+		case 'u':
+			ops = append(ops, "unset")
+		case 'a':
+			ops = append(ops, "array")
+		default:
+			ops = nil
+		}
+		if ops == nil {
+			break
+		}
+	}
+	if len(ops) == 0 {
+		return "", errorf("bad operations %q: should be one or more of rwua", a[1])
+	}
+	return "", in.traceChange(sub == "variable", "variable", a[0], ops, a[2], true)
+}
+
 func (in *Interp) traceVar(name string, create bool) (*variable, string, string, bool, error) {
 	n, idx, elem := splitVarName(name)
 	v := in.lookup(n, create)
 	return v, n, idx, elem, nil
 }
 
-func (in *Interp) traceChange(add bool, kind, name string, ops []string, cmd string) error {
+func (in *Interp) traceChange(add bool, kind, name string, ops []string, cmd string, legacy ...bool) error {
 	switch kind {
 	case "variable":
 		v, _, idx, elem, _ := in.traceVar(name, add)
@@ -286,7 +334,7 @@ func (in *Interp) traceChange(add bool, kind, name string, ops []string, cmd str
 				// A new element trace makes the array change shape.
 				v.searches = nil
 			}
-			*list = append([]*varTrace{{ops: opstr, cmd: cmd}}, *list...)
+			*list = append([]*varTrace{{ops: opstr, cmd: cmd, legacy: len(legacy) > 0}}, *list...)
 			return nil
 		}
 		for i, t := range *list {
@@ -316,40 +364,20 @@ func (in *Interp) traceInfo(kind, name string) (string, error) {
 			if t.fn != nil {
 				continue
 			}
-			out = append(out, JoinList([]string{t.ops, t.cmd}))
+			ops := t.ops
+			if t.legacy {
+				ops = ""
+				for _, o := range [...][2]string{{"read", "r"}, {"write", "w"}, {"unset", "u"}, {"array", "a"}} {
+					if t.has(o[0]) {
+						ops += o[1]
+					}
+				}
+			}
+			out = append(out, JoinList([]string{ops, t.cmd}))
 		}
 		return JoinList(out), nil
 	}
 	return in.traceCmdInfo(kind, name)
-}
-
-func cmdConst(in *Interp, c *Call) (string, error) {
-	if len(c.Args) != 3 {
-		return "", wrongArgs("const varName value")
-	}
-	name, idx, elem := splitVarName(c.Args[1])
-	if elem {
-		if v := in.lookup(name, false); v != nil && v.isConst {
-			return "", nil
-		}
-		return "", errorf("can't make constant %q: name refers to an element in an array", c.Args[1])
-	}
-	if qual, _, q := splitQualified(name); q && qual != "" && in.findNS(qual, false) == nil {
-		return "", errorf("can't const %q: parent namespace doesn't exist", name)
-	}
-	_ = idx
-	v := in.lookup(name, true)
-	if v.isConst {
-		return "", nil
-	}
-	if v.isArray {
-		return "", errorf("can't make constant %q: variable is array", name)
-	}
-	if err := in.SetVar(name, c.Args[2]); err != nil {
-		return "", err
-	}
-	v.isConst = true
-	return "", nil
 }
 
 // Command and execution traces are added in tracecmd.go.

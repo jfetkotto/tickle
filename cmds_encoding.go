@@ -1,9 +1,7 @@
 package tickle
 
 import (
-	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -154,13 +152,11 @@ var codecs = map[string]*codec{
 		},
 		repl: []byte("?"),
 	},
-	"utf-16le": wideCodec(2, false), "utf-16be": wideCodec(2, true),
-	"utf-32le": wideCodec(4, false), "utf-32be": wideCodec(4, true),
+	"unicode": wideCodec(2, false),
 }
 
 var encodingAlias = map[string]string{
-	"utf-16": "utf-16le", "utf-32": "utf-32le", "unicode": "utf-16le", "ucs-2le": "utf-16le", "ucs-2be": "utf-16be",
-	"ucs-2": "utf-16le", "utf8": "utf-8", "latin1": "iso8859-1", "us-ascii": "ascii",
+	"utf8": "utf-8", "latin1": "iso8859-1", "us-ascii": "ascii",
 }
 
 func lookupEncoding(name string) (*codec, bool) {
@@ -195,7 +191,7 @@ func unknownEncoding(name string) error {
 	return e
 }
 
-var encodingSubs = []string{"convertfrom", "convertto", "dirs", "names", "profiles", "system"}
+var encodingSubs = []string{"convertfrom", "convertto", "dirs", "names", "system"}
 
 func cmdEncoding(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
@@ -212,11 +208,6 @@ func cmdEncoding(in *Interp, c *Call) (string, error) {
 			return "", wrongArgs("encoding names")
 		}
 		return JoinList(encodingNames()), nil
-	case "profiles":
-		if len(a) != 0 {
-			return "", wrongArgs("encoding profiles")
-		}
-		return "replace strict tcl8", nil
 	case "dirs":
 		if len(a) > 1 {
 			return "", wrongArgs("encoding dirs ?dirList?")
@@ -239,24 +230,7 @@ func cmdEncoding(in *Interp, c *Call) (string, error) {
 		return in.sysEncoding, nil
 	}
 	// convertto / convertfrom
-	usage := "encoding " + sub + " ?-profile profile? ?-failindex var? ?encoding? data"
-	profile, failVar, hasFail := "strict", "", false
-	for len(a) > 2 || (len(a) == 2 && strings.HasPrefix(a[0], "-")) {
-		switch {
-		case strings.HasPrefix(a[0], "-") && len(a[0]) > 1 && strings.HasPrefix("-profile", a[0]) && len(a) >= 2:
-			p, err := matchWord(a[1], []string{"replace", "strict", "tcl8"}, "profile", true)
-			if err != nil {
-				e := errorf("bad profile %q. Must be replace, strict, or tcl8.", a[1])
-				e.ErrorCode = "TCL VALUE ENCODING PROFILE " + a[1]
-				return "", e
-			}
-			profile, a = p, a[2:]
-		case strings.HasPrefix(a[0], "-") && len(a[0]) > 1 && strings.HasPrefix("-failindex", a[0]) && len(a) >= 2:
-			failVar, hasFail, a = a[1], true, a[2:]
-		default:
-			return "", wrongArgs(usage)
-		}
-	}
+	usage := "encoding " + sub + " ?encoding? data"
 	name := in.sysEncoding
 	if name == "" {
 		name = "utf-8"
@@ -272,24 +246,19 @@ func cmdEncoding(in *Interp, c *Call) (string, error) {
 	if !ok {
 		return "", unknownEncoding(name)
 	}
+	// Tcl 8.6 converts leniently: a character the encoding lacks becomes its
+	// replacement, and a byte it cannot decode is taken as a Latin-1 character.
 	data := a[0]
 	var out string
-	fail := -1
 	if sub == "convertto" {
 		var b []byte
-		idx := 0
 		for _, r := range data {
 			nb, ok := cd.encode(b, r)
 			if !ok {
-				if profile == "strict" {
-					fail = idx
-					break
-				}
 				b = append(b, cd.repl...)
 			} else {
 				b = nb
 			}
-			idx++
 		}
 		out = bytesToString(b)
 	} else {
@@ -301,49 +270,14 @@ func cmdEncoding(in *Interp, c *Call) (string, error) {
 		for i := 0; i < len(b); {
 			r, n := cd.decode(b[i:])
 			if n == 0 {
-				switch profile {
-				case "strict":
-					fail = i
-				case "replace":
-					sb.WriteRune(0xFFFD)
-					i++
-					continue
-				default: // tcl8: take the byte as a Latin-1 character
-					sb.WriteRune(rune(b[i]))
-					i++
-					continue
-				}
-				break
+				sb.WriteRune(rune(b[i]))
+				i++
+				continue
 			}
 			sb.WriteRune(r)
 			i += n
 		}
 		out = sb.String()
-	}
-	if fail >= 0 {
-		if hasFail {
-			if err := in.SetVar(failVar, strconv.Itoa(fail)); err != nil {
-				return "", err
-			}
-			return out, nil
-		}
-		var msg string
-		if sub == "convertto" {
-			rs := []rune(data)
-			msg = fmt.Sprintf("unexpected character at index %d: 'U+%06X'", fail, rs[fail])
-			e := errorf("%s", msg)
-			e.ErrorCode = "TCL ENCODING PROFILE_STRICT " + strconv.Itoa(fail)
-			return "", e
-		}
-		msg = fmt.Sprintf("unexpected byte sequence starting at index %d: '\\x%02X'", fail, []rune(data)[fail]&0xFF)
-		e := errorf("%s", msg)
-		e.ErrorCode = "TCL ENCODING PROFILE_STRICT " + strconv.Itoa(fail)
-		return "", e
-	}
-	if hasFail {
-		if err := in.SetVar(failVar, "-1"); err != nil {
-			return "", err
-		}
 	}
 	return out, nil
 }

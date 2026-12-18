@@ -359,6 +359,11 @@ func (in *Interp) nsWhich(c *Call) (string, error) {
 		}
 		qual, _, q := splitQualified(name)
 		ns := in.cur.ns
+		if !q && in.cur.nsFrame && ns != in.globalNS {
+			if !varPresent(in.cur.vars[tail]) {
+				ns = in.globalNS
+			}
+		}
 		if q {
 			if qual == "" || strings.HasPrefix(name, "::") {
 				ns = in.globalNS.walk(nsSegments(qual), false)
@@ -532,7 +537,7 @@ func (in *Interp) nsImport(a []string) (string, error) {
 				continue
 			}
 			dst := in.cur.ns.prefix() + name
-			cp := &command{name: name, origin: key}
+			cp := &command{name: name, origin: key, link: cmd}
 			old, exists := in.cmds[dst]
 			if exists && !force {
 				if old.origin != "" && in.realKey(dst) == in.realKey(key) {
@@ -588,7 +593,11 @@ func (in *Interp) followImport(cmd *command) *command {
 		if i > 100 {
 			return nil
 		}
-		cmd = in.cmds[cmd.origin]
+		next := in.cmds[cmd.origin]
+		if next == nil && cmd.dying {
+			next = cmd.link
+		}
+		cmd = next
 	}
 	return cmd
 }
@@ -600,8 +609,13 @@ func (in *Interp) dropDangling() {
 		for k, c := range in.cmds {
 			if c.origin != "" {
 				if _, ok := in.cmds[c.origin]; !ok {
-					delete(in.cmds, k)
+					// The traces run while the link still works, as in Tcl.
+					c.dying = true
 					in.fireCommandTraces(c, k, "", "delete")
+					c.dying = false
+					if cur, ok := in.cmds[k]; ok && cur == c {
+						delete(in.cmds, k)
+					}
 					changed = true
 				}
 			}
@@ -674,16 +688,14 @@ func (in *Interp) runInNS(ns *namespace, c *Call, script string) (string, error)
 // ensembleDef is a namespace ensemble: a command whose subcommands are
 // commands in a namespace, or are named by a map.
 type ensembleDef struct {
-	ns       *namespace
-	key      string
-	subcmds  []string
-	params   []string
-	mapKeys  []string
-	mapVals  map[string]string
-	unknown  []string
-	prefix   bool
-	subSet   bool
-	paramSet bool
+	ns      *namespace
+	key     string
+	subcmds []string
+	params  []string
+	mapKeys []string
+	mapVals map[string]string
+	unknown []string
+	prefix  bool
 }
 
 var ensCreateOpts = []string{"-command", "-map", "-parameters", "-prefixes", "-subcommands", "-unknown"}

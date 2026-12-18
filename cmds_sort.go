@@ -56,7 +56,7 @@ func encodeIndex(s string) (listIndex, error) {
 		return listIndex{}, err
 	}
 	out := func() error {
-		e := errorf("index %q out of range", s)
+		e := errorf("index %q cannot select an element from any list", s)
 		e.ErrorCode = "TCL VALUE INDEX OUTOFRANGE"
 		return e
 	}
@@ -102,7 +102,11 @@ func (p indexPath) follow(v string) (string, error) {
 		if i < 0 || i >= len(l) {
 			var e *Exception
 			if i < 0 {
-				e = errorf("element end%d missing from sublist %q", x.off, v)
+				raw := x.off
+				if x.fromEnd {
+					raw += len(l) - 1
+				}
+				e = errorf("element %d missing from sublist %q", raw, v)
 			} else {
 				e = errorf("element %d missing from sublist %q", i, v)
 			}
@@ -129,7 +133,7 @@ func wideArg(s string) (int64, error) {
 
 var lsearchOpts = []string{"-all", "-ascii", "-bisect", "-decreasing", "-dictionary", "-exact", "-glob",
 	"-increasing", "-index", "-inline", "-integer", "-nocase", "-not", "-real", "-regexp", "-sorted",
-	"-start", "-stride", "-subindices"}
+	"-start", "-subindices"}
 
 func cmdLsearch(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 3 {
@@ -144,7 +148,6 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 		path                     indexPath
 		startArg                 string
 		hasStart                 bool
-		stride                   int64 = 1
 	)
 	end := len(c.Args) - 2
 	for i := 1; i < end; i++ {
@@ -196,21 +199,6 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 			}
 			i++
 			startArg, hasStart = c.Args[i], true
-		case "-stride":
-			if i > len(c.Args)-4 {
-				return "", missing(`"-stride" option must be followed by stride length`)
-			}
-			w, err := wideArg(c.Args[i+1])
-			if err != nil {
-				return "", err
-			}
-			if w < 1 {
-				e := errorf("stride length must be at least 1")
-				e.ErrorCode = "TCL OPERATION LSEARCH BADSTRIDE"
-				return "", e
-			}
-			stride = w
-			i++
 		}
 	}
 	mix := func(msg string) error {
@@ -238,24 +226,6 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 		return "", err
 	}
 	listc := len(list)
-	group := int(stride)
-	groupOffset := 0
-	if group > 1 {
-		if listc%group != 0 {
-			e := errorf("list size must be a multiple of the stride length")
-			e.ErrorCode = "TCL OPERATION LSEARCH BADSTRIDE"
-			return "", e
-		}
-		if len(path) > 0 {
-			groupOffset = path[0].decode(group - 1)
-			if groupOffset < 0 || groupOffset >= group {
-				e := errorf(`when used with "-stride", the leading "-index" value must be within the group`)
-				e.ErrorCode = "TCL OPERATION LSEARCH BADINDEX"
-				return "", e
-			}
-			path = path[1:]
-		}
-	}
 	start := 0
 	if hasStart {
 		n, err := parseIndex(startArg, listc)
@@ -292,19 +262,13 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 			}
 			return "-1", nil
 		}
-		if group > 1 {
-			start -= start % group
-		}
 	}
-	item := func(i int) (string, error) { return path.follow(list[i+groupOffset]) }
+	item := func(i int) (string, error) { return path.follow(list[i]) }
 	index := -1
-	lastI := 0
 	if mode == "sorted" && !all && !not {
-		lower, upper := start-group, listc
-		for lower+group != upper {
+		lower, upper := start-1, listc
+		for lower+1 != upper {
 			i := (lower + upper) / 2
-			i -= i % group
-			lastI = i
 			v, err := item(i)
 			if err != nil {
 				return "", err
@@ -366,8 +330,7 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 		}
 	} else {
 		var out []string
-		for i := start; i < listc; i += group {
-			lastI = i
+		for i := start; i < listc; i++ {
 			v, err := item(i)
 			if err != nil {
 				return "", err
@@ -378,7 +341,7 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 				switch dataType {
 				case "ascii":
 					if nocase {
-						m = strings.ToLower(v) == strings.ToLower(pat)
+						m = strings.EqualFold(v, pat)
 					} else {
 						m = v == pat
 					}
@@ -415,14 +378,10 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 			switch {
 			case inline && subindices && len(path) > 0:
 				out = append(out, v)
-			case inline && subindices && group > 1:
-				out = append(out, list[i+groupOffset])
-			case inline && group > 1:
-				out = append(out, list[i:i+group]...)
 			case inline:
 				out = append(out, list[i])
 			case subindices:
-				out = append(out, subindexResult(i+groupOffset, path, listc))
+				out = append(out, subindexResult(i, path, listc))
 			default:
 				out = append(out, strconv.Itoa(i))
 			}
@@ -433,21 +392,12 @@ func cmdLsearch(in *Interp, c *Call) (string, error) {
 	}
 	if !inline {
 		if subindices {
-			return subindexResult(index+groupOffset, path, listc), nil
+			return subindexResult(index, path, listc), nil
 		}
 		return strconv.Itoa(index), nil
 	}
 	if index < 0 {
 		return "", nil
-	}
-	switch {
-	case subindices:
-		if lastI+groupOffset >= listc {
-			return "", nil
-		}
-		return item(lastI)
-	case group > 1:
-		return JoinList(list[index : index+group]), nil
 	}
 	return list[index], nil
 }

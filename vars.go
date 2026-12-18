@@ -12,20 +12,14 @@ type variable struct {
 	arr     map[string]string
 	isArray bool
 	defined bool // a scalar that has been set
-	// isConst marks a constant made by const. consts marks constant elements.
-	isConst bool
-	consts  map[string]bool
 	// traces apply to the variable (for an array, to all its elements);
 	// elemTraces to single elements. tracing is set while one runs.
 	traces     []*varTrace
 	elemTraces map[string][]*varTrace
 	tracing    bool
 	epoch      int // counts unsets of the whole variable
-	// searches are the active array searches; hasDef and def are the array's
-	// default value for elements that do not exist.
+	// searches are the active array searches.
 	searches []*arraySearch
-	hasDef   bool
-	def      string
 	// linkArr and linkKey make the variable an upvar link to one element of
 	// an array. arrGone and nsGone mark an array and a namespace variable
 	// that were deleted while a link to them lived on.
@@ -137,9 +131,6 @@ func (in *Interp) readVar(full string, fire bool) (val string, exists bool, err 
 			return "", false, nil
 		}
 		s, ok := v.arr[idx]
-		if !ok && v.hasDef {
-			return v.def, true, nil
-		}
 		return s, ok, nil
 	}
 	if v.isArray {
@@ -198,9 +189,6 @@ func (in *Interp) SetVar(full, val string) error {
 		}
 		v, idx, elem = v.linkArr, v.linkKey, true
 	}
-	if v.isConst && !(elem && v.defined) {
-		return constErr("set", full)
-	}
 	if elem {
 		if v.defined {
 			return errorf("can't set %q: variable isn't array", full)
@@ -209,9 +197,6 @@ func (in *Interp) SetVar(full, val string) error {
 			v.isArray = true
 			v.arrGone = false
 			v.arr = map[string]string{}
-		}
-		if c, ok := v.consts[idx]; ok && c {
-			return constErr("set", full)
 		}
 		if _, had := v.arr[idx]; !had {
 			// Adding an element ends the array's searches.
@@ -229,19 +214,6 @@ func (in *Interp) SetVar(full, val string) error {
 		return in.runTraces(v, name, idx, elem, "write", "can't set "+quote(full))
 	}
 	return nil
-}
-
-func constErr(op, full string) *Exception {
-	e := errorf("can't %s %q: variable is a constant", op, full)
-	switch op {
-	case "unset":
-		e.ErrorCode = "TCL UNSET CONST"
-	case "incr":
-		e.ErrorCode = "TCL WRITE CONST"
-	default:
-		e.ErrorCode = "TCL WRITE VARNAME"
-	}
-	return e
 }
 
 // varDefined reports whether a variable (or array element) is set, without
@@ -309,9 +281,6 @@ func (in *Interp) UnsetVar(full string) error {
 			in.unsetTraces(&variable{traces: ts}, name, "", false)
 		}
 		return errorf("can't unset %q: no such variable", full)
-	}
-	if v.isConst {
-		return constErr("unset", full)
 	}
 	if elem {
 		if !v.isArray {

@@ -3,7 +3,7 @@ package tickle
 import (
 	"fmt"
 	"io"
-	"math"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -38,7 +38,7 @@ func registerCore(in *Interp) {
 		"break": cmdBreak, "continue": cmdContinue, "return": cmdReturn, "error": cmdError,
 		"catch": cmdCatch, "proc": cmdProc, "global": cmdGlobal, "upvar": cmdUpvar,
 		"uplevel": cmdUplevel, "eval": cmdEval, "puts": cmdPuts, "info": cmdInfo,
-		"trace": cmdTrace, "const": cmdConst, "rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
+		"trace": cmdTrace, "rename": cmdRename, "namespace": cmdNamespace, "variable": cmdVariable, "source": cmdSource, "concat": cmdConcat,
 	} {
 		in.Register(name, fn)
 	}
@@ -114,44 +114,27 @@ func cmdIncr(in *Interp, c *Call) (string, error) {
 	} else if ok {
 		n, ok := parseNumber(s)
 		if !ok || !n.isInt() {
-			if l, lerr := SplitList(s); lerr == nil && len(l) > 1 {
-				return "", errorf("expected integer but got a list")
-			}
-			return "", errorf("expected integer but got %q", s)
+			return "", expectedInt(s)
 		}
 		cur = n
 	}
 	r := arith("+", cur, inc).n.String()
 	if err := in.SetVar(c.Args[1], r); err != nil {
-		if e, ok := err.(*Exception); ok && e.ErrorCode == "TCL WRITE VARNAME" && strings.HasSuffix(e.Value, "variable is a constant") {
-			return "", constErr("incr", c.Args[1])
-		}
 		return "", err
 	}
 	return r, nil
 }
 
-// expectedInt is the error for a value that is not an integer. A string that
-// is a list of several elements is called a list, as in Tcl.
+// expectedInt is the error for a value that is not an integer.
 func expectedInt(s string) *Exception {
-	what := fmt.Sprintf("%q", s)
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		what = "a list"
-	} else {
-		what = `"` + s + `"`
-	}
-	e := errorf("expected integer but got %s", what)
+	e := errorf("expected integer but got \"%s\"", s)
 	e.ErrorCode = "TCL VALUE NUMBER"
 	return e
 }
 
 // expectedFloat is the error for a value that is not a number.
 func expectedFloat(s string) *Exception {
-	what := `"` + s + `"`
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		what = "a list"
-	}
-	e := errorf("expected floating-point number but got %s", what)
+	e := errorf("expected floating-point number but got \"%s\"", s)
 	e.ErrorCode = "TCL VALUE NUMBER"
 	return e
 }
@@ -529,7 +512,7 @@ func cmdCatch(in *Interp, c *Call) (string, error) {
 	in.cur, in.depth, in.call = savedCur, savedDepth, savedCall
 	code, r, opts := exceptionInfo(r, err)
 	if err == nil {
-		opts = append(opts, in.okExtra...)
+		opts = append(append([]string(nil), in.okExtra...), opts...)
 	}
 	if code == CodeError {
 		in.setErrorGlobals(r, opts)
@@ -613,16 +596,14 @@ func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
 	if spec == "" {
 		return nil, false, nil
 	}
+	// Tcl 8.6 reads levels as a C int, so wider values wrap around.
 	intOf := func(s string) (int, bool) {
 		n, ok := parseNumber(s)
-		if !ok || !n.isInt() || !n.big().IsInt64() {
+		if !ok || !n.isInt() {
 			return 0, false
 		}
-		v := n.big().Int64()
-		if v < math.MinInt32 || v > math.MaxInt32 {
-			return 0, false
-		}
-		return int(v), true
+		m := new(big.Int).And(n.big(), big.NewInt(0xffffffff))
+		return int(int32(uint32(m.Uint64()))), true
 	}
 	switch {
 	case spec[0] == '#':
@@ -636,12 +617,10 @@ func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
 			}
 		}
 		return nil, true, bad
-	case spec[0] >= '0' && spec[0] <= '9', spec[0] == '-' && len(spec) > 1 && spec[1] >= '0' && spec[1] <= '9':
+	case spec[0] >= '0' && spec[0] <= '9' || spec[0] == '-':
 		n, ok := intOf(spec)
-		if !ok {
-			if pn, isNum := parseNumber(spec); !isNum || !pn.isInt() {
-				return nil, false, nil
-			}
+		if spec[0] == '-' && (!ok || n < 0) {
+			return nil, false, nil
 		}
 		if !ok || n < 0 {
 			return nil, true, bad
@@ -656,13 +635,6 @@ func (in *Interp) levelFrame(spec string) (f *frame, isLevel bool, err error) {
 		return f, true, nil
 	}
 	return nil, false, nil
-}
-
-// frameAt resolves a level argument: "#n" is absolute, a plain number is
-// relative to the current frame.
-func (in *Interp) frameAt(spec string) (*frame, bool) {
-	f, _, err := in.levelFrame(spec)
-	return f, err == nil && f != nil
 }
 
 func cmdUpvar(in *Interp, c *Call) (string, error) {
@@ -836,7 +808,7 @@ func cmdPuts(in *Interp, c *Call) (string, error) {
 		nl, args = false, args[1:]
 	}
 	if len(args) < 1 || len(args) > 2 {
-		return "", wrongArgs("puts ?-nonewline? ?channel? string")
+		return "", wrongArgs("puts ?-nonewline? ?channelId? string")
 	}
 	var w io.Writer = in.opts.Stdout
 	text := args[len(args)-1]
@@ -959,15 +931,15 @@ func exceptionInfo(r string, err error) (Code, string, []string) {
 		if info == "" {
 			info = e.Value
 		}
-		return CodeError, e.Value, append([]string{"-code", "1", "-level", "0", "-errorcode", e.codeOrNone(), "-errorstack", JoinList(e.Stack), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line + 1)}, e.Extra...)
+		return CodeError, e.Value, append(append([]string(nil), e.Extra...), "-code", "1", "-level", "0", "-errorstack", JoinList(e.Stack), "-errorcode", e.codeOrNone(), "-errorinfo", info, "-errorline", strconv.Itoa(e.Pos.Line+1))
 	case CodeReturn:
-		opts := []string{"-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level)}
+		opts := append(append([]string(nil), e.Extra...), "-code", strconv.Itoa(int(e.ReturnCode)), "-level", strconv.Itoa(e.Level))
 		if e.ReturnCode == CodeError {
 			opts = append(opts, "-errorcode", e.codeOrNone())
 		}
-		return CodeReturn, e.Value, append(opts, e.Extra...)
+		return CodeReturn, e.Value, opts
 	}
-	return e.Code, e.Value, append([]string{"-code", strconv.Itoa(int(e.Code)), "-level", "0"}, e.Extra...)
+	return e.Code, e.Value, append(append([]string(nil), e.Extra...), "-code", strconv.Itoa(int(e.Code)), "-level", "0")
 }
 
 // setErrorGlobals sets errorCode and errorInfo, which Tcl keeps for the last error.

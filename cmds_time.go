@@ -29,7 +29,7 @@ func cmdTime(in *Interp, c *Call) (string, error) {
 	}
 	start := time.Now()
 	for i := int64(0); i < count; i++ {
-		if _, err := in.evalBody(c, 1); err != nil {
+		if _, err := in.nonNRE(func() (string, error) { return in.evalBody(c, 1) }); err != nil {
 			return "", err
 		}
 	}
@@ -48,19 +48,20 @@ func cmdTimerate(in *Interp, c *Call) (string, error) {
 			}
 			a = a[2:]
 		default:
-			return "", wrongArgs("timerate ?-direct? ?-calibrate? ?-overhead double? command ?time ?max-count??")
+			goto opts
 		}
 	}
+opts:
 	if len(a) < 1 || len(a) > 3 {
 		return "", wrongArgs("timerate ?-direct? ?-calibrate? ?-overhead double? command ?time ?max-count??")
 	}
 	budget := 1000.0
 	if len(a) >= 2 {
-		f, ok := parseNumber(a[1])
-		if !ok {
-			return "", expectedFloat(a[1])
+		n, err := wideArg(a[1])
+		if err != nil {
+			return "", err
 		}
-		budget = f.float()
+		budget = float64(n)
 	}
 	maxCount := int64(-1)
 	if len(a) == 3 {
@@ -73,7 +74,7 @@ func cmdTimerate(in *Interp, c *Call) (string, error) {
 	start := time.Now()
 	var n int64
 	for {
-		if _, err := in.Eval(a[0]); err != nil {
+		if _, err := in.nonNRE(func() (string, error) { return in.Eval(a[0]) }); err != nil {
 			return "", err
 		}
 		n++
@@ -107,72 +108,9 @@ func cmdPwd(in *Interp, c *Call) (string, error) {
 	return d, nil
 }
 
-func cmdLpop(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 2 {
-		return "", wrongArgs("lpop listvar ?index?")
-	}
-	cur, err := in.GetVar(c.Args[1])
-	if err != nil {
-		return "", err
-	}
-	l, err := SplitList(cur)
-	if err != nil {
-		return "", err
-	}
-	idxs := c.Args[2:]
-	if len(idxs) == 0 {
-		if len(l) == 0 {
-			e := errorf("index \"end\" out of range")
-			e.ErrorCode = "TCL VALUE INDEX OUTOFRANGE"
-			return "", e
-		}
-		v := l[len(l)-1]
-		return v, in.SetVar(c.Args[1], JoinList(l[:len(l)-1]))
-	}
-	// A path of indices pops from a nested list.
-	var walk func(list []string, path []string) (string, []string, error)
-	walk = func(list []string, path []string) (string, []string, error) {
-		i, err := parseIndex(path[0], len(list))
-		if err != nil {
-			return "", nil, err
-		}
-		if i < 0 || i >= len(list) {
-			e := errorf("index %q out of range", path[0])
-			e.ErrorCode = "TCL VALUE INDEX OUTOFRANGE"
-			return "", nil, e
-		}
-		if len(path) == 1 {
-			return list[i], append(append([]string{}, list[:i]...), list[i+1:]...), nil
-		}
-		inner, err := SplitList(list[i])
-		if err != nil {
-			return "", nil, err
-		}
-		v, rest, err := walk(inner, path[1:])
-		if err != nil {
-			return "", nil, err
-		}
-		out := append([]string{}, list...)
-		out[i] = JoinList(rest)
-		return v, out, nil
-	}
-	path := idxs
-	if len(idxs) == 1 {
-		if p, err := SplitList(idxs[0]); err == nil && len(p) > 1 {
-			path = p
-		}
-	}
-	v, rest, err := walk(l, path)
-	if err != nil {
-		return "", err
-	}
-	return v, in.SetVar(c.Args[1], JoinList(rest))
-}
-
 func registerTime(in *Interp) {
 	in.Register("time", cmdTime)
 	in.Register("timerate", cmdTimerate)
 	in.Register("pid", cmdPid)
 	in.Register("pwd", cmdPwd)
-	in.Register("lpop", cmdLpop)
 }

@@ -729,7 +729,7 @@ func binaryCodec(c *Call, enc bool) (string, error) {
 			v, ok := hexNibble(ch)
 			if !ok {
 				if strict {
-					e := errorf("invalid hexadecimal digit %q (U+%06X) at position %d", string(rune(ch)), ch, i)
+					e := errorf("invalid hexadecimal digit %q at position %d", string(rune(ch)), i)
 					e.ErrorCode = "TCL BINARY DECODE INVALID"
 					return "", e
 				}
@@ -801,7 +801,7 @@ func decodeBase64(raw []byte, strict bool) (string, error) {
 			continue
 		}
 		if pad > 0 && strict {
-			e := errorf("invalid base64 character %q (U+%06X) at position %d", string(rune(ch)), ch, i)
+			e := errorf("invalid base64 character %q at position %d", string(rune(ch)), i)
 			e.ErrorCode = "TCL BINARY DECODE INVALID"
 			return "", e
 		}
@@ -810,7 +810,7 @@ func decodeBase64(raw []byte, strict bool) (string, error) {
 			if isSpaceByte(ch) || !strict {
 				continue
 			}
-			e := errorf("invalid base64 character %q (U+%06X) at position %d", string(rune(ch)), ch, i)
+			e := errorf("invalid base64 character %q at position %d", string(rune(ch)), i)
 			e.ErrorCode = "TCL BINARY DECODE INVALID"
 			return "", e
 		}

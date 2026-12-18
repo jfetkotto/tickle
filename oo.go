@@ -1,7 +1,7 @@
 package tickle
 
 import (
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -15,7 +15,6 @@ type ooMethod struct {
 	forward []string
 	builtin func(in *Interp, cc *ooCall, args []string) (string, error)
 	public  bool
-	private bool
 	// placeholder is a visibility setting for a method not defined (yet).
 	placeholder bool
 	filterDecl  *ooClass // for a filter step: the class that declared it
@@ -33,8 +32,6 @@ type ooClass struct {
 	ctor      *ooMethod
 	dtor      *ooMethod
 	vars      []string
-	helpers   []*command // the my and myclass commands, wherever renamed
-	privVars  []string
 	mixins    []*ooClass
 	mixinOf   []*ooClass
 	mixinObjs []*ooObject // objects with this class as a mixin
@@ -46,21 +43,20 @@ type ooClass struct {
 }
 
 type ooObject struct {
-	name     string // qualified command name with leading ::
-	key      string // key in Interp.cmds
-	ns       *namespace
-	class    *ooClass
-	cls      *ooClass // set when the object is itself a class
-	methods  map[string]*ooMethod
-	mixins   []*ooClass
-	filters  []string
-	vars     []string
-	privVars []string
-	helpers  []*command // the my and myclass commands, wherever renamed
-	dead     bool
-	dying    bool
-	id       int // creation order
-	cmd      *command
+	name    string // qualified command name with leading ::
+	key     string // key in Interp.cmds
+	ns      *namespace
+	class   *ooClass
+	cls     *ooClass // set when the object is itself a class
+	methods map[string]*ooMethod
+	mixins  []*ooClass
+	filters []string
+	vars    []string
+	helpers []*command // the my and myclass commands, wherever renamed
+	dead    bool
+	dying   bool
+	id      int // creation order
+	cmd     *command
 }
 
 // ooCall is one method call in progress: the chain of implementations and the
@@ -98,14 +94,11 @@ type ooDef struct {
 	cls     *ooClass // nil for objdefine
 	object  bool
 	prefix  string     // the command words an error message starts with
-	priv    bool       // inside a "private" block
 	ns      *namespace // the namespace oo::define was called from
 	selfDef bool       // made by "self" in a class definition
 }
 
 func (d *ooDef) wrong(usage string) error { return wrongArgs(d.prefix + usage) }
-
-func (in *Interp) ooState() *ooState { return in.oo }
 
 func ooErr(code string, format string, args ...any) *Exception {
 	e := errorf(format, args...)
@@ -186,7 +179,7 @@ func (o *ooObject) allFilters() []ooFilter {
 // methodChain lists the implementations of a method in call order.
 func (o *ooObject) methodChain(name string) []*ooMethod {
 	var out []*ooMethod
-	ok := func(mm *ooMethod) bool { return mm != nil && !mm.placeholder && !mm.private }
+	ok := func(mm *ooMethod) bool { return mm != nil && !mm.placeholder }
 	for _, m := range o.mixins {
 		for _, c := range expandClass(m) {
 			if mm := c.methods[name]; ok(mm) {
@@ -228,46 +221,6 @@ func (o *ooObject) methodChain(name string) []*ooMethod {
 		rev[i], rev[j] = rev[j], rev[i]
 	}
 	return rev
-}
-
-// publicMethods names the methods that can be called from outside.
-func (o *ooObject) methodNames(all, private bool) []string {
-	seen := map[string]bool{}
-	hide := map[string]bool{}
-	consider := func(ms map[string]*ooMethod) {
-		for n, m := range ms {
-			if m.placeholder {
-				continue
-			}
-			if hide[n] || seen[n] {
-				continue
-			}
-			if m.private && !private {
-				hide[n] = true
-				continue
-			}
-			if !m.public && !m.private && !all {
-				hide[n] = true
-				continue
-			}
-			seen[n] = true
-		}
-	}
-	for _, m := range o.mixins {
-		for _, c := range expandClass(m) {
-			consider(c.methods)
-		}
-	}
-	consider(o.methods)
-	for _, c := range o.classChainOf() {
-		consider(c.methods)
-	}
-	var out []string
-	for n := range seen {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (in *Interp) qualifyCmd(name string) (key, full string) {
@@ -485,13 +438,12 @@ func (in *Interp) ooInvoke(o *ooObject, c *Call, public bool) (string, error) {
 // or, failing that, the unknown method.
 func (in *Interp) ooBuildChain(o *ooObject, name string, public, running bool) (chain []*ooMethod, nfilters int, unknown bool) {
 	chain = o.methodChain(name)
-	if len(chain) > 0 && public && !chain[0].public {
+	if name == "new" && o == in.oo.class.obj {
+		// oo::class itself cannot make unnamed objects in Tcl 8.6.
 		chain = nil
 	}
-	if running {
-		if pm := in.privateMethodFor(o, name); pm != nil {
-			chain = append([]*ooMethod{pm}, chain...)
-		}
+	if len(chain) > 0 && public && !chain[0].public {
+		chain = nil
 	}
 	if len(chain) == 0 {
 		chain = o.methodChain("unknown")
@@ -534,40 +486,6 @@ func (in *Interp) inFilter() bool {
 		}
 	}
 	return false
-}
-
-// privateMethodFor finds a private method called name that the running
-// method may use: one declared by the same class (or object) as the method.
-func (in *Interp) privateMethodFor(o *ooObject, name string) *ooMethod {
-	cc := in.curOOCall()
-	if cc == nil || cc.idx >= len(cc.chain) {
-		return nil
-	}
-	m := cc.chain[cc.idx]
-	switch {
-	case m.owner != nil:
-		pm := m.owner.methods[name]
-		if pm == nil || !pm.private {
-			return nil
-		}
-		for _, c := range o.classChainOf() {
-			if c == m.owner {
-				return pm
-			}
-		}
-		for _, mx := range o.mixins {
-			for _, c := range expandClass(mx) {
-				if c == m.owner {
-					return pm
-				}
-			}
-		}
-	case m.ownerO != nil && m.ownerO == o:
-		if pm := o.methods[name]; pm != nil && pm.private {
-			return pm
-		}
-	}
-	return nil
 }
 
 func (in *Interp) curOOCall() *ooCall {
@@ -647,29 +565,6 @@ func (in *Interp) ooLinkVars(f *frame, cc *ooCall) {
 			link(n)
 		}
 	}
-	mangle := func(id int, n string) {
-		if _, taken := f.vars[n]; taken {
-			return
-		}
-		key := strconv.Itoa(id) + " : " + n
-		v := cc.obj.ns.vars[key]
-		if v == nil {
-			v = &variable{}
-			cc.obj.ns.vars[key] = v
-		}
-		f.vars[n] = v
-		v.nlinks++
-		f.markLink(n)
-	}
-	if m.owner != nil {
-		for _, n := range m.owner.privVars {
-			mangle(m.owner.obj.id, n)
-		}
-	} else if m.ownerO != nil {
-		for _, n := range m.ownerO.privVars {
-			mangle(m.ownerO.id, n)
-		}
-	}
 }
 
 func (in *Interp) ooFindObject(name string) (*ooObject, error) {
@@ -729,8 +624,8 @@ func (in *Interp) registerOO() {
 	st.class.instances = []*ooObject{objO, clsO}
 	st.next = 20
 	in.registerOOBuiltins()
-	in.globalNS.walk([]string{"oo"}, true).vars["version"] = &variable{val: "1.3", defined: true}
-	in.globalNS.walk([]string{"oo"}, true).vars["patchlevel"] = &variable{val: "1.3.1", defined: true}
+	in.globalNS.walk([]string{"oo"}, true).vars["version"] = &variable{val: "1.1.0", defined: true}
+	in.globalNS.walk([]string{"oo"}, true).vars["patchlevel"] = &variable{val: "1.1.0", defined: true}
 	in.registerOODefine()
 	in.registerOOHelpers()
 	in.Register("oo::define", cmdOODefine)
@@ -794,7 +689,7 @@ func (in *Interp) registerOOBuiltins() {
 			if strings.HasSuffix(n, ")") && strings.Contains(n, "(") {
 				return "", errorf("can't define %q: name refers to an element in an array", n)
 			}
-			key := privVarKey(in.curOOCall(), n)
+			key := n
 			v := cc.obj.ns.vars[key]
 			if v == nil {
 				v = &variable{}
@@ -810,13 +705,7 @@ func (in *Interp) registerOOBuiltins() {
 		if len(args) != 1 {
 			return "", wrongArgs(cc.disp() + " varname varName")
 		}
-		key := privVarKey(in.curOOCall(), args[0])
-		if v := cc.obj.ns.vars[key]; v != nil && v.linkArr != nil {
-			// A variable linked to an array element names that element.
-			if q := in.qualifiedVarName(v.linkArr, in.globalNS); q != "" {
-				return q + "(" + v.linkKey + ")", nil
-			}
-		}
+		key := args[0]
 		if cc.obj.ns.vars[key] == nil && !strings.Contains(args[0], "(") {
 			cc.obj.ns.vars[key] = &variable{}
 		}
@@ -833,22 +722,8 @@ func (in *Interp) registerOOBuiltins() {
 			scopes[scopeUnexported] = true
 		}
 		names := o.listMethods(true, scopes)
-		if cc.caller != nil && cc.caller.idx < len(cc.caller.chain) {
-			// The caller's own private methods are visible to it.
-			cm := cc.caller.chain[cc.caller.idx]
-			var pm map[string]*ooMethod
-			switch {
-			case cm.owner != nil:
-				pm = cm.owner.methods
-			case cm.ownerO != nil && cm.ownerO == o:
-				pm = cm.ownerO.methods
-			}
-			for n, m := range pm {
-				if m.private && !m.placeholder {
-					names = append(names, n)
-				}
-			}
-			sort.Strings(names)
+		if o == in.oo.class.obj {
+			names = slices.DeleteFunc(names, func(n string) bool { return n == "new" })
 		}
 		if len(names) == 0 {
 			return "", ooErr("TCL LOOKUP METHOD "+name, "object %q has no visible methods", o.name)
@@ -973,29 +848,6 @@ func (o *ooObject) isSlot(in *Interp) bool {
 	return false
 }
 
-// privVarKey is the namespace variable behind name for the running method:
-// a private variable of its class or object has a mangled name.
-func privVarKey(cc *ooCall, name string) string {
-	if cc == nil || cc.idx >= len(cc.chain) {
-		return name
-	}
-	m := cc.chain[cc.idx]
-	if m.owner != nil {
-		for _, n := range m.owner.privVars {
-			if n == name {
-				return strconv.Itoa(m.owner.obj.id) + " : " + name
-			}
-		}
-	} else if m.ownerO != nil {
-		for _, n := range m.ownerO.privVars {
-			if n == name {
-				return strconv.Itoa(m.ownerO.id) + " : " + name
-			}
-		}
-	}
-	return name
-}
-
 // callElements describes a call chain the way "info object call" and
 // "self call" do: type, name, declarer and implementation of each step.
 func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unknown bool) string {
@@ -1007,8 +859,6 @@ func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unk
 			typ, nm = "filter", x.name
 		case unknown:
 			typ, nm = "unknown", "unknown"
-		case x.private:
-			typ = "private"
 		}
 		decl := "object"
 		if x.owner != nil {
@@ -1017,7 +867,6 @@ func (in *Interp) callElements(chain []*ooMethod, nfilters int, name string, unk
 		impl := "method"
 		switch {
 		case x.builtin != nil:
-			impl = "core method: " + QuoteElement(x.name, false)
 			impl = `core method: "` + x.name + `"`
 		case x.forward != nil:
 			impl = "forward"
@@ -1054,23 +903,4 @@ func (in *Interp) rewriteForwardArgs(ex *Exception, cc *ooCall, fwd []string) er
 	n := *ex
 	n.Value = pre + strings.Join(out, " ") + `"`
 	return &n
-}
-
-// qualifiedVarName finds the fully qualified name of the variable v among
-// the variables of ns and its descendants.
-func (in *Interp) qualifiedVarName(v *variable, ns *namespace) string {
-	for n, x := range ns.vars {
-		if x == v {
-			if ns.parent == nil {
-				return "::" + n
-			}
-			return ns.name + "::" + n
-		}
-	}
-	for _, ch := range ns.children {
-		if q := in.qualifiedVarName(v, ch); q != "" {
-			return q
-		}
-	}
-	return ""
 }

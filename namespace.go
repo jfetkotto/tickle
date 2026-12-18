@@ -120,6 +120,15 @@ func (in *Interp) findNS(name string, create bool) *namespace {
 func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, string) {
 	qual, tail, q := splitQualified(name)
 	if !q {
+		// Tcl 8.6: in a namespace-level frame, an unqualified name that is
+		// not a variable of the namespace falls back to a global one.
+		if in.cur.nsFrame && in.cur.ns != in.globalNS {
+			if !varPresent(in.cur.vars[name]) {
+				if varPresent(in.globalNS.vars[name]) {
+					return in.globalNS.vars, name
+				}
+			}
+		}
 		return in.cur.vars, name
 	}
 	var ns *namespace
@@ -127,6 +136,13 @@ func (in *Interp) resolveVar(name string, create bool) (map[string]*variable, st
 		ns = in.globalNS
 	} else {
 		ns = in.findNS(qual, false)
+		if !strings.HasPrefix(qual, "::") && (ns == nil || !varPresent(ns.vars[tail])) {
+			// A relative qualified name that finds nothing is tried again
+			// from the global namespace.
+			if g := in.globalNS.walk(nsSegments(qual), false); g != nil && (ns == nil || varPresent(g.vars[tail])) {
+				ns = g
+			}
+		}
 	}
 	if ns == nil {
 		return nil, tail
@@ -150,6 +166,9 @@ func (in *Interp) findCmd(name string) (*command, string, bool) {
 	}
 	// Then the namespaces on the path, then the global namespace.
 	for _, pn := range in.cur.ns.path {
+		if pn.dead {
+			continue // a namespace being deleted is skipped on the path
+		}
 		if c, ok := in.cmds[pn.prefix()+name]; ok {
 			return c, pn.prefix() + name, true
 		}
@@ -303,4 +322,10 @@ func (in *Interp) defCommand(d *ooDef, name string, abbrev bool) (*command, bool
 		}
 	}
 	return nil, false
+}
+
+// varPresent reports whether a namespace variable entry stands for a variable
+// that exists or was declared, as opposed to the husk an unset leaves behind.
+func varPresent(v *variable) bool {
+	return v != nil && (v.defined || v.isArray || v.declared || v.linkArr != nil || v.nlinks > 0 || v.hasTraces())
 }

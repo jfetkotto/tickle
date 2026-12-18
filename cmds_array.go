@@ -14,7 +14,7 @@ type arraySearch struct {
 	next int
 }
 
-var arraySubs = []string{"anymore", "default", "donesearch", "exists", "for", "get", "names",
+var arraySubs = []string{"anymore", "donesearch", "exists", "get", "names",
 	"nextelement", "set", "size", "startsearch", "statistics", "unset"}
 
 func cmdArray(in *Interp, c *Call) (string, error) {
@@ -295,139 +295,6 @@ func cmdArray(in *Interp, c *Call) (string, error) {
 			}
 		}
 		return "", nil
-	case "default":
-		if len(a) != 2 && len(a) != 3 {
-			return "", wrongArgs("array default option arrayName ?value?")
-		}
-		op, err := matchOption(a[0], []string{"get", "set", "exists", "unset"})
-		if err != nil {
-			return "", err
-		}
-		v, _, err := in.locateArray(a[1], false)
-		if err != nil {
-			return "", err
-		}
-		notArray := func() error {
-			e := errorf("%q isn't an array", a[1])
-			e.ErrorCode = "TCL LOOKUP ARRAY " + a[1]
-			return e
-		}
-		switch op {
-		case "get":
-			if len(a) != 2 {
-				return "", wrongArgs("array default get arrayName")
-			}
-			if v == nil || !v.isArray {
-				return "", notArray()
-			}
-			if !v.hasDef {
-				e := errorf("array has no default value")
-				e.ErrorCode = "TCL READ ARRAY DEFAULT"
-				return "", e
-			}
-			return v.def, nil
-		case "set":
-			if len(a) != 3 {
-				return "", wrongArgs("array default set arrayName value")
-			}
-			if _, _, elem := splitVarName(a[1]); elem {
-				return "", errorf("can't array default set %q: variable isn't array", a[1])
-			}
-			v = in.lookup(a[1], true)
-			if v == nil {
-				return "", errorf("can't set %q: parent namespace doesn't exist", a[1])
-			}
-			if v.defined {
-				e := errorf("can't array default set %q: variable isn't array", a[1])
-				e.ErrorCode = "TCL WRITE ARRAY"
-				return "", e
-			}
-			if !v.isArray {
-				v.isArray, v.arr = true, map[string]string{}
-			}
-			v.hasDef, v.def = true, a[2]
-			return "", nil
-		case "exists":
-			if len(a) != 2 {
-				return "", wrongArgs("array default exists arrayName")
-			}
-			if v == nil || (!v.isArray && !v.defined) {
-				return "0", nil
-			}
-			if !v.isArray {
-				return "", notArray()
-			}
-			return boolStr(v.hasDef), nil
-		default:
-			if len(a) != 2 {
-				return "", wrongArgs("array default unset arrayName")
-			}
-			if v != nil && (v.isArray || v.defined) {
-				if !v.isArray {
-					return "", notArray()
-				}
-				v.hasDef, v.def = false, ""
-			}
-			return "", nil
-		}
-	case "for":
-		if len(a) != 3 {
-			return "", wrongArgs("array for {key value} arrayName script")
-		}
-		vars, err := SplitList(a[0])
-		if err != nil {
-			return "", err
-		}
-		if len(vars) != 2 {
-			e := errorf("must have two variable names")
-			e.ErrorCode = "TCL SYNTAX array for"
-			return "", e
-		}
-		v, _, err := in.locateArray(a[1], true)
-		if err != nil {
-			return "", err
-		}
-		s := v.newSearch(a[1])
-		defer v.dropSearch(s)
-		for {
-			// The array may have been unset or changed during the loop.
-			cur := in.lookup(strings.TrimSpace(a[1]), false)
-			if cur != v || !v.isArray || !v.hasSearch(s) {
-				e := errorf("array changed during iteration")
-				e.ErrorCode = "TCL READ array for"
-				return "", e
-			}
-			var key string
-			found := false
-			for s.next < len(s.keys) {
-				k := s.keys[s.next]
-				s.next++
-				if _, ok := v.arr[k]; ok {
-					key, found = k, true
-					break
-				}
-			}
-			if !found {
-				return "", nil
-			}
-			if err := in.SetVar(vars[0], key); err != nil {
-				return "", err
-			}
-			val, ok, err := in.readVar(a[1]+"("+key+")", true)
-			if err != nil {
-				return "", err
-			}
-			if !ok {
-				continue
-			}
-			if err := in.SetVar(vars[1], val); err != nil {
-				return "", err
-			}
-			stop, err := in.loopBody(c, 4, "array for")
-			if err != nil || stop {
-				return "", err
-			}
-		}
 	}
 	return "", nil
 }
@@ -505,13 +372,4 @@ func findSearch(v *variable, arrayName, handle string) (*arraySearch, error) {
 	e := errorf("%s", msg)
 	e.ErrorCode = "TCL LOOKUP ARRAYSEARCH " + handle
 	return nil, e
-}
-
-func (v *variable) hasSearch(s *arraySearch) bool {
-	for _, t := range v.searches {
-		if t == s {
-			return true
-		}
-	}
-	return false
 }

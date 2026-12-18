@@ -12,7 +12,7 @@ func registerLists(in *Interp) {
 		"list": cmdList, "llength": cmdLlength, "lindex": cmdLindex, "lappend": cmdLappend,
 		"lrange": cmdLrange, "lsearch": cmdLsearch, "lsort": cmdLsort, "lreplace": cmdLreplace,
 		"linsert": cmdLinsert, "lreverse": cmdLreverse, "lassign": cmdLassign, "join": cmdJoin,
-		"split": cmdSplit, "ledit": cmdLedit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lfilter": cmdLfilter, "divmod": cmdDivmod, "frexp": cmdFrexp, "modf": cmdModf, "remquo": cmdRemquo, "lset": cmdLset,
+		"split": cmdSplit, "lrepeat": cmdLrepeat, "lmap": cmdLmap, "lset": cmdLset,
 	} {
 		in.Register(name, fn)
 	}
@@ -21,7 +21,11 @@ func registerLists(in *Interp) {
 // parseIndex reads a list index: an integer, "end", "end-N", "end+N" or
 // "N+M" / "N-M". It returns an index that may lie outside the list.
 func parseIndex(s string, length int) (int, error) {
-	bad := errorf("bad index %q: must be integer?[+-]integer? or end?[+-]integer?", s)
+	hint := ""
+	if invalidOctal(strings.TrimLeft(strings.TrimPrefix(s, "end"), "+-")) {
+		hint = " (looks like invalid octal number)"
+	}
+	bad := errorf("bad index %q: must be integer?[+-]integer? or end?[+-]integer?%s", s, hint)
 	bad.ErrorCode = "TCL VALUE INDEX"
 	const far = 1 << 60
 	clamp := func(v *big.Int) int {
@@ -33,6 +37,15 @@ func parseIndex(s string, length int) (int, error) {
 		}
 		return int(v.Int64())
 	}
+	// wrap32 reads an index integer the way Tcl 8.6 does: anything past 32
+	// bits is not an index, and values from 2**31 up wrap to negative ones.
+	wrap32 := func(v *big.Int) (*big.Int, bool) {
+		lim := big.NewInt(0xFFFFFFFF)
+		if new(big.Int).Abs(v).Cmp(lim) > 0 {
+			return nil, false
+		}
+		return big.NewInt(int64(int32(v.Int64()))), true
+	}
 	// operand reads an integer with no leading sign or space.
 	operand := func(t string) (*big.Int, bool) {
 		if t == "" || isTclSpace(t[0]) {
@@ -42,7 +55,7 @@ func parseIndex(s string, length int) (int, error) {
 		if !ok || !n.isInt() || isTclSpace(t[len(t)-1]) {
 			return nil, false
 		}
-		return n.big(), true
+		return wrap32(n.big())
 	}
 	if strings.HasPrefix(s, "end") {
 		rest := s[3:]
@@ -63,7 +76,11 @@ func parseIndex(s string, length int) (int, error) {
 		return clamp(v.Add(v, big.NewInt(int64(length-1)))), nil
 	}
 	if n, ok := parseNumber(s); ok && n.isInt() {
-		return clamp(n.big()), nil
+		w, ok := wrap32(n.big())
+		if !ok {
+			return 0, bad
+		}
+		return clamp(w), nil
 	}
 	for i := 1; i < len(s); i++ {
 		if s[i] != '+' && s[i] != '-' {
@@ -77,7 +94,11 @@ func parseIndex(s string, length int) (int, error) {
 		if !ok {
 			continue
 		}
-		v := new(big.Int).Set(left.big())
+		lw, ok := wrap32(left.big())
+		if !ok {
+			continue
+		}
+		v := new(big.Int).Set(lw)
 		if s[i] == '-' {
 			v.Sub(v, right)
 		} else {
@@ -366,15 +387,8 @@ func cmdLrepeat(in *Interp, c *Call) (string, error) {
 	return JoinList(out), nil
 }
 
-func cmdLmap(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, false) }
-
-func cmdLfilter(in *Interp, c *Call) (string, error) { return lmapImpl(in, c, true) }
-
-func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
-	cmdName := "lmap"
-	if filter {
-		cmdName = "lfilter"
-	}
+func cmdLmap(in *Interp, c *Call) (string, error) {
+	const cmdName = "lmap"
 	if len(c.Args) < 4 || len(c.Args)%2 != 0 {
 		return "", wrongArgs(cmdName + " varList list ?varList list ...? command")
 	}
@@ -400,14 +414,12 @@ func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
 	}
 	var out []string
 	for it := 0; it < maxIter; it++ {
-		var cur []string
 		for _, g := range groups {
 			for k, v := range g.vars {
 				val := ""
 				if idx := it*len(g.vars) + k; idx < len(g.items) {
 					val = g.items[idx]
 				}
-				cur = append(cur, val)
 				if err := in.SetVar(v, val); err != nil {
 					if in.execLambda != "" {
 						return "", c.context(err, "setting "+cmdName+" loop variable %q", v)
@@ -430,16 +442,6 @@ func lmapImpl(in *Interp, c *Call, filter bool) (string, error) {
 				}
 			}
 			return "", err
-		}
-		if filter {
-			keep, ok := parseBool(r)
-			if !ok {
-				return "", errorf("expected boolean value but got %q", r)
-			}
-			if keep {
-				out = append(out, cur...)
-			}
-			continue
 		}
 		out = append(out, r)
 	}
@@ -559,21 +561,4 @@ func dictCompare(a, b string) int {
 		return zeros
 	}
 	return strings.Compare(a, b)
-}
-
-// cmdLedit is lreplace applied to a variable.
-func cmdLedit(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 4 {
-		return "", wrongArgs("ledit listVar first last ?element ...?")
-	}
-	cur, err := in.GetVar(c.Args[1])
-	if err != nil {
-		return "", err
-	}
-	args := append([]string{"lreplace", cur}, c.Args[2:]...)
-	r, err := cmdLreplace(in, &Call{Args: args})
-	if err != nil {
-		return "", err
-	}
-	return r, in.SetVar(c.Args[1], r)
 }

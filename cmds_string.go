@@ -247,7 +247,7 @@ func cmdString(in *Interp, c *Call) (string, error) {
 		}
 		return strings.TrimRight(a[0], chars), nil
 	case "first", "last":
-		if err := need(2, 3, "needleString haystackString ?"+map[string]string{"first": "startIndex", "last": "lastIndex"}[sub]+"?"); err != nil {
+		if err := need(2, 3, "needleString haystackString ?"+map[string]string{"first": "startIndex", "last": "startIndex"}[sub]+"?"); err != nil {
 			return "", err
 		}
 		hay, needle := []rune(a[1]), []rune(a[0])
@@ -339,22 +339,6 @@ func cmdString(in *Interp, c *Call) (string, error) {
 			repl = a[3]
 		}
 		return string(r[:f]) + repl + string(r[l+1:]), nil
-	case "insert":
-		if err := need(3, 3, "string index insertString"); err != nil {
-			return "", err
-		}
-		r := []rune(a[0])
-		i, err := idxArg(a[1], len(r)+1)
-		if err != nil {
-			return "", err
-		}
-		if i < 0 {
-			i = 0
-		}
-		if i > len(r) {
-			i = len(r)
-		}
-		return string(r[:i]) + a[2] + string(r[i:]), nil
 	case "wordstart", "wordend":
 		if err := need(2, 2, "string index"); err != nil {
 			return "", err
@@ -448,7 +432,7 @@ outer:
 	return sb.String()
 }
 
-var isClasses = []string{"alnum", "alpha", "ascii", "control", "boolean", "dict", "digit", "double", "entier", "false",
+var isClasses = []string{"alnum", "alpha", "ascii", "control", "boolean", "digit", "double", "entier", "false",
 	"graph", "integer", "list", "lower", "print", "punct", "space", "true", "upper", "wideinteger", "wordchar", "xdigit"}
 
 func isPunctRune(r rune) bool {
@@ -557,12 +541,9 @@ func (in *Interp) stringIs(a []string) (string, error) {
 		default:
 			result = class != "true"
 		}
-	case "dict", "list":
-		l, err := SplitList(s)
+	case "list":
+		_, err := SplitList(s)
 		ok := err == nil
-		if class == "dict" {
-			ok = ok && len(l)%2 == 0
-		}
 		result = ok
 		if !ok && hasFail {
 			failat = listFailIndex(s)
@@ -579,7 +560,7 @@ func (in *Interp) stringIs(a []string) (string, error) {
 				failat = utf8.RuneCountInString(s[:failat])
 			}
 		}
-	case "integer", "entier":
+	case "entier":
 		if s == "" {
 			result = !strict
 			break
@@ -587,6 +568,19 @@ func (in *Interp) stringIs(a []string) (string, error) {
 		if n, ok := parseNumber(s); !ok || !n.isInt() {
 			result = false
 			failat = utf8.RuneCountInString(s[:numberStop(s, true)])
+		}
+	case "integer":
+		// Tcl 8.6 limits this class to the native 32-bit int.
+		if s == "" {
+			result = !strict
+			break
+		}
+		if n, ok := parseNumber(s); !ok || !n.isInt() || !n.big().IsInt64() || n.big().Int64() != int64(int32(n.big().Int64())) {
+			result = false
+			failat = -1
+			if !ok || !n.isInt() {
+				failat = utf8.RuneCountInString(s[:numberStop(s, true)])
+			}
 		}
 	case "wideinteger":
 		if s == "" {
@@ -661,7 +655,7 @@ func hexVal(c byte) int {
 	return -1
 }
 
-var stringSubs = []string{"cat", "compare", "equal", "first", "index", "insert", "is", "last", "length", "map", "match",
+var stringSubs = []string{"bytelength", "cat", "compare", "equal", "first", "index", "is", "last", "length", "map", "match",
 	"range", "repeat", "replace", "reverse", "tolower", "totitle", "toupper", "trim", "trimleft", "trimright", "wordend", "wordstart"}
 
 // ensembleSub resolves a possibly abbreviated subcommand of a built-in

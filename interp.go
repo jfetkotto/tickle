@@ -144,6 +144,10 @@ type command struct {
 	proc *procDef
 	// origin is the qualified name an imported command was imported from.
 	origin string
+	// link is the command the import pointed at, kept so the import still
+	// works while its delete traces run after the origin has gone.
+	link  *command
+	dying bool
 	// alias and ensemble mark commands made by interp alias and namespace
 	// ensemble create.
 	alias    *aliasDef
@@ -294,10 +298,11 @@ func New(opts Options) *Interp {
 	_ = in.SetVar("tcl_interactive", "0")
 	_ = in.SetVar("tcl_pkgPath", "")
 	_ = in.SetVar("auto_path", "/usr/share/tcl")
+	registerLib(in)
 	in.lookup("env", true).isArray = true
 	in.lookup("env", true).arr = map[string]string{}
-	_ = in.SetVar("tcl_version", "9.1")
-	_ = in.SetVar("tcl_patchLevel", "9.1.0")
+	_ = in.SetVar("tcl_version", "8.6")
+	_ = in.SetVar("tcl_patchLevel", "8.6.18")
 	return in
 }
 
@@ -1016,7 +1021,7 @@ var inlineCmds = map[string]bool{
 var compiledNames = map[string]bool{
 	"append": true, "break": true, "catch": true, "concat": true, "continue": true, "dict": true, "expr": true,
 	"for": true, "foreach": true, "global": true, "if": true, "incr": true, "lappend": true, "lassign": true,
-	"lindex": true, "linsert": true, "list": true, "llength": true, "lmap": true, "lrange": true, "lremove": true,
+	"lindex": true, "linsert": true, "list": true, "llength": true, "lmap": true, "lrange": true,
 	"lrepeat": true, "lreplace": true, "lset": true, "regexp": true, "regsub": true, "return": true,
 	"set": true, "string": true, "switch": true, "throw": true, "try": true, "unset": true, "upvar": true,
 	"variable": true, "while": true, "yield": true,
@@ -1042,14 +1047,6 @@ func compiledCmd(c *Call) bool {
 		}
 	}
 	return false
-}
-
-func (in *Interp) lookupGlobalVar(name string) *variable {
-	v, ok := in.globalNS.vars[name]
-	if !ok {
-		return nil
-	}
-	return v
 }
 
 // litLoc is where a script written literally in a file sits.

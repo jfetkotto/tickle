@@ -16,6 +16,15 @@ Public API is the root package `tickle` (the interpreter), `parse` and `diag`.
 Everything else lives under `internal/` and is promoted only when a host needs
 it, since a public package cannot be taken back.
 
+## Target version
+
+tickle matches Tcl 8.6 (the `core-8-6-branch` tests, `tclsh` 8.6). Do not add
+Tcl 9 or 8.7 features (`lseq`, `const`, `lpop`, `string insert`, `array for`,
+...) and do not change an 8.6 behaviour because Tcl 9 differs. The differential
+tests skip unless `tclsh` is 8.6; point `TICKLE_TCLSH` at one if the default is
+another version. `TCL_FILE=name.test go test ./internal/conformance` runs one
+vendored file.
+
 ## Git commits
 
 Never add a `Co-Authored-By: Claude ...` trailer (or any other AI-attribution

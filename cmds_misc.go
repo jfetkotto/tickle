@@ -2,7 +2,6 @@ package tickle
 
 import (
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/jfetkotto/tickle/diag"
@@ -12,7 +11,7 @@ import (
 func registerMisc(in *Interp) {
 	for name, fn := range map[string]CmdFunc{
 		"format": cmdFormat, "scan": cmdScan, "subst": cmdSubst, "try": cmdTry,
-		"throw": cmdThrow, "apply": cmdApply, "interp": cmdInterp, "unknown": cmdUnknown, "file": cmdFile, "binary": cmdBinary, "fpclassify": cmdFpclassify,
+		"throw": cmdThrow, "apply": cmdApply, "interp": cmdInterp, "file": cmdFile, "binary": cmdBinary,
 		"tcl::build-info": func(in *Interp, c *Call) (string, error) {
 			if len(c.Args) > 1 {
 				return "0", nil
@@ -37,11 +36,11 @@ func cmdFormat(in *Interp, c *Call) (string, error) {
 
 // ---- subst ----
 
-var substOpts = []string{"-backslashes", "-commands", "-variables", "-nobackslashes", "-nocommands", "-novariables"}
+var substOpts = []string{"-nobackslashes", "-nocommands", "-novariables"}
 
 func cmdSubst(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
-		return "", wrongArgsRaw(`wrong # args: should be "subst ?-backslashes? ?-commands? ?-variables? string" or "subst ?-nobackslashes? ?-nocommands? ?-novariables? string"`)
+		return "", wrongArgsRaw(`wrong # args: should be "subst ?-nobackslashes? ?-nocommands? ?-novariables? string"`)
 	}
 	pos, neg := 0, 0
 	for _, a := range c.Args[1 : len(c.Args)-1] {
@@ -60,7 +59,7 @@ func cmdSubst(in *Interp, c *Call) (string, error) {
 			if len(hits) > 1 {
 				word = "ambiguous"
 			}
-			e := errorf("%s option %q: must be -backslashes, -commands, -variables, -nobackslashes, -nocommands, or -novariables", word, a)
+			e := errorf("%s option %q: must be -nobackslashes, -nocommands, or -novariables", word, a)
 			e.ErrorCode = "TCL LOOKUP INDEX option"
 			return "", e
 		}
@@ -454,11 +453,25 @@ func cmdApply(in *Interp, c *Call) (string, error) {
 
 // ---- file (path manipulation only; the interpreter has no file system) ----
 
+var fileSubs = []string{"atime", "attributes", "channels", "copy", "delete", "dirname", "executable", "exists",
+	"extension", "isdirectory", "isfile", "join", "link", "lstat", "mkdir", "mtime", "nativename", "normalize",
+	"owned", "pathtype", "readable", "readlink", "rename", "rootname", "separator", "size", "split", "stat",
+	"system", "tail", "tempfile", "type", "volumes", "writable"}
+
 func cmdFile(in *Interp, c *Call) (string, error) {
 	if len(c.Args) < 2 {
 		return "", wrongArgs("file subcommand ?arg ...?")
 	}
-	sub, a := c.Args[1], c.Args[2:]
+	sub, err := matchWord(c.Args[1], fileSubs, "subcommand", true)
+	if err != nil {
+		if e, ok := err.(*Exception); ok {
+			e.Value = strings.Replace(e.Value, "bad subcommand", "unknown or ambiguous subcommand", 1)
+			e.Value = strings.Replace(e.Value, "ambiguous subcommand", "unknown or ambiguous subcommand", 1)
+			e.Value = strings.Replace(e.Value, "unknown or unknown or", "unknown or", 1)
+		}
+		return "", err
+	}
+	a := c.Args[2:]
 	one := func() (string, error) {
 		if len(a) != 1 {
 			return "", wrongArgs("file " + sub + " name")
@@ -629,51 +642,4 @@ func pathClean(p string) string {
 		return "."
 	}
 	return r
-}
-
-func cmdFpclassify(in *Interp, c *Call) (string, error) {
-	if err := checkArgs(c, 1, 1, "fpclassify floatValue"); err != nil {
-		return "", err
-	}
-	n, ok := parseNumber(c.Args[1])
-	if !ok {
-		e := errorf("expected number but got %q", c.Args[1])
-		e.ErrorCode = "TCL VALUE NUMBER"
-		return "", e
-	}
-	f := n.float()
-	switch {
-	case math.IsNaN(f):
-		return "nan", nil
-	case math.IsInf(f, 0):
-		return "infinite", nil
-	case f == 0:
-		return "zero", nil
-	case math.Abs(f) < 2.2250738585072014e-308:
-		return "subnormal", nil
-	}
-	return "normal", nil
-}
-
-// cmdUnknown is the default unknown handler: it defines a command listed in
-// auto_index by running its script, and otherwise reports the command as
-// invalid.
-func cmdUnknown(in *Interp, c *Call) (string, error) {
-	if len(c.Args) < 2 {
-		return "", wrongArgs("unknown cmdName ?arg ...?")
-	}
-	name := c.Args[1]
-	if v := in.lookupGlobalVar("auto_index"); v != nil && v.isArray {
-		if script, ok := v.arr[name]; ok {
-			if _, err := in.Eval(script); err != nil {
-				return "", err
-			}
-			if _, _, ok := in.findCmd(name); ok {
-				return in.Call(c.Args[1:]...)
-			}
-		}
-	}
-	e := errorf("invalid command name %q", name)
-	e.ErrorCode = "TCL LOOKUP COMMAND " + QuoteElement(name, false)
-	return "", e
 }

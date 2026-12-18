@@ -8,45 +8,14 @@ oo::class create ::oo::Slot
 oo::define ::oo::Slot {
     method Get {} {error unimplemented}
     method Set list {error unimplemented}
-    method Resolve list {return $list}
     method -set args {
-        set my [namespace which my]
-        set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
         tailcall my Set $args
     }
     method -append args {
-        set my [namespace which my]
-        set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
-        set current [uplevel 1 [list $my Get]]
+        set current [uplevel 1 [list [namespace which my] Get]]
         tailcall my Set [list {*}$current {*}$args]
     }
-    method -appendifnew args {
-        set my [namespace which my]
-        set current [uplevel 1 [list $my Get]]
-        foreach a $args {
-            set a [uplevel 1 [list $my Resolve $a]]
-            if {$a ni $current} {
-                lappend current $a
-            }
-        }
-        tailcall my Set $current
-    }
     method -clear {} {tailcall my Set {}}
-    method -prepend args {
-        set my [namespace which my]
-        set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
-        set current [uplevel 1 [list $my Get]]
-        tailcall my Set [list {*}$args {*}$current]
-    }
-    method -remove args {
-        set my [namespace which my]
-        set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
-        set current [uplevel 1 [list $my Get]]
-        tailcall my Set [lmap val $current {
-            if {$val in $args} continue
-            set val
-        }]
-    }
     forward --default-operation my -append
     method unknown args {
         set def --default-operation
@@ -57,48 +26,8 @@ oo::define ::oo::Slot {
         }
         next {*}$args
     }
-    export -set -append -appendifnew -clear -prepend -remove
+    export -set -append -clear
     unexport unknown destroy --default-operation
-}
-`
-
-// ooLibScript defines the classes TclOO ships in its script library: the
-// singleton and abstract metaclasses and the configure support classes. The
-// property commands of oo::configurable are not provided.
-const ooLibScript = `
-namespace eval ::oo {
-    ::oo::class create SingletonInstance {
-        method destroy {} {
-            ::return -code error -errorcode {TCL OO SINGLETON} "may not destroy a singleton object"
-        }
-        method <cloned> {originObject} {
-            ::return -code error -errorcode {TCL OO SINGLETON} "may not clone a singleton object"
-        }
-    }
-    ::oo::class create singleton {
-        superclass ::oo::class
-        variable object
-        unexport create createWithNamespace
-        method new args {
-            if {![info exists object] || ![info object isa object $object]} {
-                set object [next {*}$args]
-                ::oo::objdefine $object mixin ::oo::SingletonInstance
-            }
-            return $object
-        }
-    }
-    ::oo::class create abstract {
-        superclass ::oo::class
-        unexport create createWithNamespace new
-    }
-    ::oo::class create configuresupport::configurable
-    ::oo::class create configurable {
-        superclass ::oo::class
-    }
-    ::oo::Slot create configuresupport::readableproperties
-    ::oo::Slot create configuresupport::writableproperties
-    ::oo::Slot create configuresupport::objreadableproperties
-    ::oo::Slot create configuresupport::objwritableproperties
 }
 `
 
@@ -120,11 +49,6 @@ func (in *Interp) registerOOSlots() {
 	}
 	cls.slot = true
 	in.oo.slot = cls
-	defer func() {
-		if _, err := in.Eval(ooLibScript); err != nil {
-			panic("oo library bootstrap: " + err.Error())
-		}
-	}()
 	names := func(l []*ooClass) []string {
 		var out []string
 		for _, c := range l {
@@ -211,18 +135,13 @@ func (in *Interp) registerOOSlots() {
 		}}
 	variable := &ooSlotImpl{name: "variable",
 		get: func(in *Interp, d *ooDef) []string {
-			switch {
-			case d.cls != nil && d.priv:
-				return append([]string(nil), d.cls.privVars...)
-			case d.cls != nil:
+			if d.cls != nil {
 				return append([]string(nil), d.cls.vars...)
-			case d.priv:
-				return append([]string(nil), d.obj.privVars...)
 			}
 			return append([]string(nil), d.obj.vars...)
 		},
 		set: func(in *Interp, d *ooDef, list []string) error {
-			_, err := in.ooDefVariable(d, list, false)
+			_, err := in.ooDefVariable(d, list)
 			return err
 		}}
 	super := &ooSlotImpl{name: "superclass", class: true, resolver: true,
@@ -286,24 +205,19 @@ func (in *Interp) registerOOSlots() {
 			if err != nil {
 				return "", err
 			}
+			if impl.resolver {
+				// Class names are read relative to the definition namespace.
+				for i, n := range l {
+					if cmd, _, ok := in.findCmdIn(d.ns, n); ok {
+						if cmd = in.followImport(cmd); cmd != nil && cmd.ooObj != nil {
+							l[i] = cmd.ooObj.name
+						}
+					}
+				}
+			}
 			return "", impl.set(in, d, l)
 		}}
 		if impl.resolver {
-			o.methods["Resolve"] = &ooMethod{name: "Resolve", ownerO: o, kind: "method", builtin: func(in *Interp, cc *ooCall, args []string) (string, error) {
-				if len(args) != 1 {
-					return "", wrongArgs(cc.disp() + " Resolve list")
-				}
-				d, err := in.ooCurDef()
-				if err != nil {
-					return "", err
-				}
-				if cmd, _, ok := in.findCmdIn(d.ns, args[0]); ok {
-					if cmd = in.followImport(cmd); cmd != nil && cmd.ooObj != nil {
-						return cmd.ooObj.name, nil
-					}
-				}
-				return args[0], nil
-			}}
 			o.methods["--default-operation"] = &ooMethod{name: "--default-operation", ownerO: o, kind: "forward", forward: []string{"my", "-set"}}
 		}
 	}

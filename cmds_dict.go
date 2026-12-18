@@ -75,7 +75,7 @@ func (d *dict) String() string {
 	return JoinList(l)
 }
 
-var dictSubs = []string{"append", "create", "exists", "filter", "for", "get", "getdef", "getwithdefault",
+var dictSubs = []string{"append", "create", "exists", "filter", "for", "get",
 	"incr", "info", "keys", "lappend", "map", "merge", "remove", "replace", "set", "size", "unset",
 	"update", "values", "with"}
 
@@ -637,18 +637,6 @@ func dictCmd(in *Interp, c *Call, sub string, off int) (string, error) {
 			}
 		}
 		return r, bodyErr
-	case "getdef", "getwithdefault":
-		if err := need(3, -1, "dictionary ?key ...? key default"); err != nil {
-			return "", err
-		}
-		v, ok, _, err := dictGetPath(a[0], a[1:len(a)-1])
-		if err != nil {
-			return "", err
-		}
-		if !ok {
-			return a[len(a)-1], nil
-		}
-		return v, nil
 	}
 	return "", errorf("unknown or ambiguous subcommand %q", sub)
 }

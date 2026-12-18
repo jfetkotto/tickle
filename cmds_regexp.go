@@ -3,6 +3,7 @@ package tickle
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,7 +50,7 @@ func compileFlags(pat string, f reFlags) (reProg, error) {
 		Expanded:   f.expanded,
 	})
 	if err != nil {
-		e := errorf("cannot compile regular expression pattern: %s", err.Error())
+		e := errorf("couldn't compile regular expression pattern: %s", err.Error())
 		e.ErrorCode = "REGEXP COMPILE"
 		return reProg{}, e
 	}
@@ -67,15 +68,22 @@ func registerRegexp(in *Interp) {
 func runeIndex(s string, off int) int { return utf8.RuneCountInString(s[:off]) }
 
 var regexpOpts = []string{"-all", "-about", "-indices", "-inline", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start", "--"}
-var regsubOpts = []string{"-all", "-command", "-expanded", "-line", "-linestop", "-lineanchor", "-nocase", "-start", "--"}
+var regsubOpts = []string{"-all", "-nocase", "-expanded", "-line", "-linestop", "-lineanchor", "-start", "--"}
 
 // reOptions reads the leading options of regexp or regsub.
 func reOptions(args []string, names []string, usage string) (opts map[string]bool, f reFlags, start, cmdArg string, rest []string, err error) {
 	opts = map[string]bool{}
 	start = "0"
 	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
-		sw, e := matchWord(args[0], names, "option", true)
-		if e != nil {
+		// Tcl 8.6 takes these options exactly, except that -nocase may be
+		// abbreviated.
+		sw := args[0]
+		if len(sw) >= 2 && strings.HasPrefix("-nocase", sw) && slices.Contains(names, "-about") {
+			sw = "-nocase"
+		}
+		if !slices.Contains(names, sw) {
+			e := errorf("bad option %q: must be %s", args[0], joinOr(names))
+			e.ErrorCode = "TCL LOOKUP INDEX option"
 			return nil, f, "", "", nil, e
 		}
 		args = args[1:]
@@ -308,7 +316,7 @@ func expandSub(spec string, rs []rune, m []int) string {
 	return sb.String()
 }
 
-var switchOpts = []string{"-exact", "-glob", "-indexvar", "-integer", "-matchvar", "-nocase", "-regexp", "--"}
+var switchOpts = []string{"-exact", "-glob", "-indexvar", "-matchvar", "-nocase", "-regexp", "--"}
 
 func switchErr(msg string, code ...string) error {
 	e := errorf("%s", msg)

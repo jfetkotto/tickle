@@ -7,8 +7,8 @@ import (
 	"strings"
 )
 
-var infoSubs = []string{"args", "body", "class", "cmdcount", "cmdtype", "commands", "complete", "constant",
-	"consts", "coroutine", "default", "errorstack", "exists", "frame", "functions", "globals", "hostname",
+var infoSubs = []string{"args", "body", "class", "cmdcount", "commands", "complete",
+	"coroutine", "default", "errorstack", "exists", "frame", "functions", "globals", "hostname",
 	"level", "library", "loaded", "locals", "nameofexecutable", "object", "patchlevel", "procs", "script",
 	"sharedlibextension", "tclversion", "vars"}
 
@@ -24,9 +24,6 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			e.Value = strings.Replace(e.Value, "unknown or unknown or", "unknown or", 1)
 		}
 		return "", err
-	}
-	if sub == "cmdtype" && in.cs().safe {
-		return "", errorf("not allowed to invoke subcommand cmdtype of info")
 	}
 	a := c.Args[2:]
 	args := func(min, max int, usage string) error {
@@ -85,31 +82,6 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		return strconv.Itoa(in.cmdCount), nil
-	case "cmdtype":
-		if err := args(1, 1, " commandName"); err != nil {
-			return "", err
-		}
-		cmd, _, ok := in.findCmd(a[0])
-		if !ok {
-			e := errorf("unknown command %q", a[0])
-			e.ErrorCode = "TCL LOOKUP COMMAND " + a[0]
-			return "", e
-		}
-		switch {
-		case cmd.coro != nil:
-			return "coroutine", nil
-		case cmd.ooKind != "":
-			return cmd.ooKind, nil
-		case cmd.origin != "":
-			return "import", nil
-		case cmd.proc != nil:
-			return "proc", nil
-		case cmd.alias != nil:
-			return "alias", nil
-		case cmd.ensemble != nil:
-			return "ensemble", nil
-		}
-		return "native", nil
 	case "commands", "procs":
 		if err := args(0, 1, " ?pattern?"); err != nil {
 			return "", err
@@ -120,24 +92,6 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 			return "", err
 		}
 		return boolStr(commandComplete(a[0])), nil
-	case "constant":
-		if err := args(1, 1, " varName"); err != nil {
-			return "", err
-		}
-		name, idx, elem := splitVarName(a[0])
-		v := in.lookup(name, false)
-		if v == nil {
-			return "0", nil
-		}
-		if elem {
-			return boolStr(v.consts[idx]), nil
-		}
-		return boolStr(v.isConst), nil
-	case "consts":
-		if err := args(0, 1, " ?pattern?"); err != nil {
-			return "", err
-		}
-		return in.infoVars(a, func(v *variable) bool { return v.isConst }), nil
 	case "vars":
 		if err := args(0, 1, " ?pattern?"); err != nil {
 			return "", err
@@ -214,7 +168,7 @@ func cmdInfo(in *Interp, c *Call) (string, error) {
 		}
 		return s, nil
 	case "loaded":
-		if err := args(0, 2, " ?interp? ?prefix?"); err != nil {
+		if err := args(0, 1, " ?interp?"); err != nil {
 			return "", err
 		}
 		if len(a) > 0 && a[0] != "" {
@@ -425,6 +379,19 @@ func (in *Interp) infoVars(a []string, keep func(*variable) bool) string {
 			continue
 		}
 		out = append(out, prefix+n)
+	}
+	if prefix == "" && keep == nil && in.cur.nsFrame && in.cur.ns != in.globalNS && len(in.cur.order) == 0 {
+		// Tcl 8.6 (before TIP 278) also lists global variables that a
+		// namespace-level reference would resolve to.
+		have := map[string]bool{}
+		for _, n := range out {
+			have[n] = true
+		}
+		for n, v := range in.globalNS.vars {
+			if !have[n] && varPresent(v) && globMatch(pat, n, false) {
+				out = append(out, n)
+			}
+		}
 	}
 	sort.Strings(out)
 	if len(in.cur.order) > 0 && prefix == "" && len(a) == 0 {

@@ -576,7 +576,7 @@ func (p *parser) backslash() string {
 		}
 		return " "
 	case 'x':
-		// Two digits at most, as in Tcl 9 (Tcl 8.6 took any number).
+		// Two digits at most.
 		n, digits := p.hex(p.pos+1, 2)
 		if digits == 0 {
 			p.pos++
@@ -593,7 +593,8 @@ func (p *parser) backslash() string {
 		p.pos += 1 + digits
 		return runeString(n)
 	case 'U':
-		// Up to eight digits, but never past the last code point.
+		// Up to eight digits, but never past the last code point. Tcl 8.6
+		// keeps characters in 16 bits, so a value above U+FFFF becomes U+FFFD.
 		n, digits := 0, 0
 		for digits < 8 && p.pos+1+digits < len(p.src) {
 			d := hexVal(p.src[p.pos+1+digits])
@@ -608,6 +609,9 @@ func (p *parser) backslash() string {
 			return "U"
 		}
 		p.pos += 1 + digits
+		if n > 0xFFFF {
+			n = 0xFFFD
+		}
 		return runeString(n)
 	}
 	if c >= '0' && c <= '7' {

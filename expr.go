@@ -76,12 +76,17 @@ func exprErr(text, msg string, pos int) error {
 }
 
 func barewordErr(text, word string) error {
-	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...", word, text, word, word, word)
-}
-
-// parseExpr turns expression text into a tree.
-func parseExpr(text string) (*exprNode, error) {
-	return parseExprAt(text, "", exprBase{})
+	hint := ""
+	if len(word) > 1 && word[1] >= '0' && word[1] <= '9' && invalidOctal(word) {
+		hint = " (invalid octal number?)"
+	}
+	switch strings.ToLower(word) {
+	case "0b":
+		hint = " (invalid binary number?)"
+	case "0o":
+		hint = " (invalid octal number?)"
+	}
+	return errorf("invalid bareword %q\nin expression %q;\nshould be \"$%s\" or \"{%s}\" or \"%s(...)\" or ...%s", word, text, word, word, word, hint)
 }
 
 // exprBase is where expression text starts in a file, so commands inside it
@@ -124,11 +129,6 @@ func (p *exprParser) next() error {
 	for p.pos < len(s) {
 		if isTclSpace(s[p.pos]) {
 			p.pos++
-		} else if s[p.pos] == '#' {
-			// A comment runs to the end of the line and acts as white space.
-			for p.pos < len(s) && s[p.pos] != '\n' {
-				p.pos++
-			}
 		} else {
 			break
 		}
@@ -227,7 +227,7 @@ func (p *exprParser) next() error {
 			// bareword, unless those start one of the word operators.
 			rest := s[end:]
 			isOp := false
-			for _, op := range []string{"eq", "ne", "in", "ni", "lt", "le", "gt", "ge"} {
+			for _, op := range []string{"eq", "ne", "in", "ni"} {
 				if strings.HasPrefix(rest, op) && (len(rest) == 2 || !(rest[2] >= 'a' && rest[2] <= 'z' || rest[2] >= 'A' && rest[2] <= 'Z')) {
 					isOp = true
 				}
@@ -246,7 +246,7 @@ func (p *exprParser) next() error {
 			i++
 		}
 		word := s[p.pos:i]
-		for _, op := range [...]string{"eq", "ne", "in", "ni", "lt", "le", "gt", "ge"} {
+		for _, op := range [...]string{"eq", "ne", "in", "ni"} {
 			if strings.HasPrefix(word, op) && (len(word) == 2 || !(word[2] >= 'a' && word[2] <= 'z' || word[2] >= 'A' && word[2] <= 'Z')) {
 				i = p.pos + 2
 				word = op
@@ -301,12 +301,12 @@ func (p *exprParser) parseCond() (*exprNode, error) {
 var binLevels = [][]string{
 	{"||"}, {"&&"}, {"|"}, {"^"}, {"&"},
 	{"in", "ni"}, {"eq", "ne"}, {"==", "!="},
-	{"<", ">", "<=", ">=", "lt", "gt", "le", "ge"}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
+	{"<", ">", "<=", ">="}, {"<<", ">>"}, {"+", "-"}, {"*", "/", "%"},
 }
 
 func (p *exprParser) curBinOp(level int) (string, bool) {
 	for _, op := range binLevels[level] {
-		if p.isOp(op) || (p.tok.kind == tkIdent && p.tok.text == op && (op == "in" || op == "ni" || op == "eq" || op == "ne" || op == "lt" || op == "le" || op == "gt" || op == "ge")) {
+		if p.isOp(op) || (p.tok.kind == tkIdent && p.tok.text == op && (op == "in" || op == "ni" || op == "eq" || op == "ne")) {
 			return op, true
 		}
 	}
@@ -437,7 +437,7 @@ func (p *exprParser) parsePrimary() (*exprNode, error) {
 	case tkIdent:
 		name := t.text
 		switch name {
-		case "eq", "ne", "in", "ni", "lt", "le", "gt", "ge":
+		case "eq", "ne", "in", "ni":
 			return nil, exprErr(p.text, "missing operand", t.start)
 		}
 		// A function call: the name is followed by "(".
@@ -445,10 +445,6 @@ func (p *exprParser) parsePrimary() (*exprNode, error) {
 		for fp < len(p.text) {
 			if isTclSpace(p.text[fp]) {
 				fp++
-			} else if p.text[fp] == '#' {
-				for fp < len(p.text) && p.text[fp] != '\n' {
-					fp++
-				}
 			} else {
 				break
 			}
@@ -547,20 +543,46 @@ func (v val) number(op, side string) (num, error) {
 }
 
 // notNumber is the error for a value that an operator cannot use as a number.
-// A string that is a list of several elements is called a list, as in Tcl.
+// Tcl 8.6 names the kind of value, not the value, and not which side it was on.
 func notNumber(s, op, side string) error {
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		e := errorf("cannot use a list as %soperand of %q", side, op)
-		e.ErrorCode = "ARITH DOMAIN list"
-		return e
+	kind := "non-numeric string"
+	switch t := strings.TrimSpace(s); {
+	case t == "":
+		kind = "empty string"
+	case invalidOctal(t):
+		kind = "invalid octal number"
 	}
-	e := errorf("cannot use non-numeric string \"%s\" as %soperand of %q", s, side, op)
-	e.ErrorCode = "ARITH DOMAIN {non-numeric string}"
+	e := errorf("can't use %s as operand of %q", kind, op)
+	e.ErrorCode = "ARITH DOMAIN {" + kind + "}"
 	return e
 }
 
+// invalidOctal reports whether s is a leading-zero (or 0o) integer that has a
+// digit 8 or 9, which Tcl 8.6 calls an invalid octal number.
+func invalidOctal(s string) bool {
+	s = strings.TrimLeft(s, "+-")
+	switch {
+	case len(s) > 2 && (s[:2] == "0o" || s[:2] == "0O"):
+		s = s[2:]
+	case len(s) > 1 && s[0] == '0':
+		s = s[1:]
+	default:
+		return false
+	}
+	bad := false
+	for _, c := range []byte(s) {
+		if c < '0' || c > '9' {
+			return false
+		}
+		if c > '7' {
+			bad = true
+		}
+	}
+	return bad
+}
+
 func floatOperand(n num, op, side string) error {
-	e := errorf("cannot use floating-point value \"%s\" as %soperand of %q", n.String(), side, op)
+	e := errorf("can't use floating-point value as operand of %q", op)
 	e.ErrorCode = "ARITH DOMAIN {floating-point value}"
 	return e
 }
@@ -767,11 +789,7 @@ func (in *Interp) evalExpr(n *exprNode) (val, error) {
 func unaryOp(op string, a val) (val, error) {
 	if op == "!" || op == "~" {
 		if n, ok := a.tryNumber(); ok && n.k == kFloat && math.IsNaN(n.f) {
-			text := "NaN"
-			if !a.isNum {
-				text = a.s
-			}
-			ex := errorf("cannot use non-numeric floating-point value \"%s\" as operand of %q", text, op)
+			ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
 			ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
 			return val{}, ex
 		}
@@ -831,17 +849,6 @@ func binaryOp(op string, a, b val) (val, error) {
 		return boolVal(found == (op == "in")), nil
 	case "<", ">", "<=", ">=", "==", "!=":
 		return compareOp(op, a, b), nil
-	case "lt", "gt", "le", "ge":
-		c := strings.Compare(a.rep(), b.rep())
-		switch op {
-		case "lt":
-			return boolVal(c < 0), nil
-		case "gt":
-			return boolVal(c > 0), nil
-		case "le":
-			return boolVal(c <= 0), nil
-		}
-		return boolVal(c >= 0), nil
 	}
 	x, err := a.number(op, "left ")
 	if err != nil {
@@ -857,11 +864,7 @@ func binaryOp(op string, a, b val) (val, error) {
 		v    val
 	}{{x, "left ", a}, {y, "right ", b}} {
 		if o.n.k == kFloat && math.IsNaN(o.n.f) {
-			text := "NaN"
-			if !o.v.isNum {
-				text = o.v.s
-			}
-			ex := errorf("cannot use non-numeric floating-point value \"%s\" as %soperand of %q", text, o.side, op)
+			ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
 			ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
 			return val{}, ex
 		}
@@ -1128,7 +1131,11 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 		return val{}, errorf("invalid command name %q", "tcl::mathfunc::"+name)
 	}
 	if len(args) < fn.min {
-		return val{}, errorf("not enough arguments for math function %q", name)
+		prep := "for"
+		if name == "min" || name == "max" {
+			prep = "to" // Tcl 8.6 implements these as procs with their own wording
+		}
+		return val{}, errorf("not enough arguments %s math function %q", prep, name)
 	}
 	if fn.max >= 0 && len(args) > fn.max {
 		return val{}, errorf("too many arguments for math function %q", name)
@@ -1136,8 +1143,7 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	if fn.rand && name == "srand" {
 		n, ok := args[0].tryNumber()
 		if !ok || !n.isInt() {
-			e := errorf("")
-			return val{}, e
+			return val{}, expectedInt(args[0].String())
 		}
 		seed := new(big.Int).And(n.big(), big.NewInt(0x7fffffff)).Int64()
 		if seed == 0 || seed == 0x7fffffff {
@@ -1149,11 +1155,6 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	if name == "bool" {
 		b, err := args[0].boolean()
 		if err != nil {
-			if l, lerr := SplitList(args[0].String()); lerr == nil && len(l) > 1 {
-				ex := errorf("expected boolean value but got a list")
-				ex.ErrorCode = "TCL VALUE NUMBER"
-				return val{}, ex
-			}
 			ex := badBool(args[0].String())
 			ex.ErrorCode = "TCL VALUE NUMBER"
 			return val{}, ex
@@ -1183,11 +1184,7 @@ func (in *Interp) mathFunc(name string, args []val) (val, error) {
 	for i, a := range args {
 		n, err := a.number(name, "")
 		if err != nil {
-			what := `"` + a.String() + `"`
-			if l, lerr := SplitList(a.String()); lerr == nil && len(l) > 1 {
-				what = "a list"
-			}
-			ex := errorf("expected %s but got %s", kind, what)
+			ex := errorf("expected %s but got \"%s\"", kind, a.String())
 			ex.ErrorCode = "TCL VALUE NUMBER"
 			return val{}, ex
 		}
@@ -1269,10 +1266,7 @@ func toInt(a []num) (val, error) {
 var floatArgFuncs = map[string]bool{
 	"double": true, "ceil": true, "floor": true, "sqrt": true, "sin": true, "cos": true, "tan": true,
 	"asin": true, "acos": true, "atan": true, "sinh": true, "cosh": true, "tanh": true, "exp": true,
-	"log": true, "log10": true, "hypot": true, "atan2": true, "pow": true, "fmod": true,
-	"acosh": true, "asinh": true, "atanh": true, "cbrt": true, "erf": true, "erfc": true, "exp2": true, "expm1": true,
-	"log1p": true, "log2": true, "logb": true, "trunc": true, "gamma": true, "lgamma": true, "signbit": true,
-	"copysign": true, "dim": true, "nextafter": true, "remainder": true, "fma": true,
+	"log": true, "log10": true, "hypot": true, "atan2": true, "pow": true, "fmod": true, "max": true, "min": true,
 }
 
 var mathFuncs map[string]mathFunc
@@ -1297,50 +1291,6 @@ func init() {
 		"bool": {1, 1, false, func(a []num) (val, error) {
 			return boolVal(!(a[0].k == kInt && a[0].i == 0) && !(a[0].k == kFloat && a[0].f == 0)), nil
 		}},
-		"acosh":  f1domain(math.Acosh, func(x float64) bool { return x >= 1 || math.IsNaN(x) }),
-		"asinh":  f1(math.Asinh),
-		"atanh":  f1domain(math.Atanh, func(x float64) bool { return (x >= -1 && x <= 1) || math.IsNaN(x) }),
-		"cbrt":   f1(math.Cbrt),
-		"erf":    f1(math.Erf),
-		"erfc":   f1(math.Erfc),
-		"exp2":   f1(math.Exp2),
-		"expm1":  f1(math.Expm1),
-		"log1p":  f1domain(math.Log1p, func(x float64) bool { return x >= -1 || math.IsNaN(x) }),
-		"log2":   f1domain(math.Log2, func(x float64) bool { return x >= 0 || math.IsNaN(x) }),
-		"logb":   f1(math.Logb),
-		"trunc":  f1(math.Trunc),
-		"gamma":  f1(math.Gamma),
-		"lgamma": f1(func(x float64) float64 { v, _ := math.Lgamma(x); return v }),
-		"signbit": {1, 1, false, func(a []num) (val, error) {
-			return numVal(intNum(map[bool]int64{true: 1, false: 0}[math.Signbit(a[0].float())])), nil
-		}},
-		"copysign": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Copysign(a[0].float(), a[1].float()))), nil
-		}},
-		"dim": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Dim(a[0].float(), a[1].float()))), nil
-		}},
-		"nextafter": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Nextafter(a[0].float(), a[1].float()))), nil
-		}},
-		"remainder": {2, 2, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.Remainder(a[0].float(), a[1].float()))), nil
-		}},
-		"fma": {3, 3, false, func(a []num) (val, error) {
-			return numVal(floatNum(math.FMA(a[0].float(), a[1].float(), a[2].float()))), nil
-		}},
-		"ldexp": {2, 2, false, func(a []num) (val, error) {
-			if !a[1].isInt() || !a[1].big().IsInt64() {
-				return val{}, expectedInt(a[1].String())
-			}
-			e := a[1].big().Int64()
-			if e > 5000 {
-				e = 5000
-			} else if e < -5000 {
-				e = -5000
-			}
-			return numVal(floatNum(math.Ldexp(a[0].float(), int(e)))), nil
-		}},
 		"ceil":   f1(math.Ceil),
 		"cos":    f1(math.Cos),
 		"cosh":   f1(math.Cosh),
@@ -1354,7 +1304,7 @@ func init() {
 		"hypot": {2, 2, false, func(a []num) (val, error) {
 			return numVal(floatNum(math.Hypot(a[0].float(), a[1].float()))), nil
 		}},
-		"int":  {1, 1, false, func(a []num) (val, error) { return toInt(a) }},
+		"int":  {1, 1, false, toWide},
 		"wide": {1, 1, false, toWide},
 		"isqrt": {1, 1, false, func(a []num) (val, error) {
 			n := a[0]
@@ -1383,23 +1333,6 @@ func init() {
 		"min":   {1, -1, false, func(a []num) (val, error) { return pick(a, -1), nil }},
 		"pow": {2, 2, false, func(a []num) (val, error) {
 			return numVal(floatNum(math.Pow(a[0].float(), a[1].float()))), nil
-		}},
-		"isfinite": {1, 1, false, func(a []num) (val, error) {
-			f := a[0].float()
-			return boolVal(!math.IsInf(f, 0) && !math.IsNaN(f)), nil
-		}},
-		"isinf": {1, 1, false, func(a []num) (val, error) { return boolVal(math.IsInf(a[0].float(), 0)), nil }},
-		"isnan": {1, 1, false, func(a []num) (val, error) { return boolVal(math.IsNaN(a[0].float())), nil }},
-		"isnormal": {1, 1, false, func(a []num) (val, error) {
-			f := math.Abs(a[0].float())
-			return boolVal(f >= 2.2250738585072014e-308 && !math.IsInf(f, 0) && !math.IsNaN(f)), nil
-		}},
-		"issubnormal": {1, 1, false, func(a []num) (val, error) {
-			f := math.Abs(a[0].float())
-			return boolVal(f != 0 && f < 2.2250738585072014e-308), nil
-		}},
-		"isunordered": {2, 2, false, func(a []num) (val, error) {
-			return boolVal(math.IsNaN(a[0].float()) || math.IsNaN(a[1].float())), nil
 		}},
 		"rand": {0, 0, true, nil},
 		"round": {1, 1, false, func(a []num) (val, error) {
@@ -1477,6 +1410,18 @@ func registerMathOps(in *Interp) {
 			case 0:
 				return intNum(ident).String(), nil
 			case 1:
+				n, err := strVal(a[0]).number(op, "")
+				if err != nil {
+					return "", err
+				}
+				if n.k == kFloat && math.IsNaN(n.f) {
+					ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
+					ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
+					return "", ex
+				}
+				if n.k == kFloat && (op == "&" || op == "|" || op == "^") {
+					return "", floatOperand(n, op, "")
+				}
 				v, err := unaryOp("+", strVal(a[0]))
 				return v.String(), err
 			}
@@ -1506,6 +1451,12 @@ func registerMathOps(in *Interp) {
 		case 0:
 			return "1", nil
 		case 1:
+			if _, err := strVal(a[0]).number("**", ""); err != nil {
+				return "", err
+			}
+			if err := nanOperand(a[0], "**"); err != nil {
+				return "", err
+			}
 			v, err := unaryOp("+", strVal(a[0]))
 			return v.String(), err
 		}
@@ -1527,6 +1478,9 @@ func registerMathOps(in *Interp) {
 				return "", usage(op, "value ?value ...?")
 			}
 			if len(a) == 1 {
+				if err := nanOperand(a[0], op); err != nil {
+					return "", err
+				}
 				if op == "-" {
 					v, err := unaryOp("-", strVal(a[0]))
 					return v.String(), err
@@ -1565,7 +1519,7 @@ func registerMathOps(in *Interp) {
 			return v.String(), err
 		})
 	}
-	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq", "lt", "le", "gt", "ge"} {
+	for _, op := range []string{"<", ">", "<=", ">=", "==", "eq"} {
 		op := op
 		in.Register("tcl::mathop::"+op, func(in *Interp, c *Call) (string, error) {
 			a := c.Args[1:]
@@ -1592,13 +1546,9 @@ func isNumberWord(w string) bool {
 	return ok
 }
 
-// badBool is the error for a value that is not a boolean. A string that is
-// a list of several elements is reported as "a list".
+// badBool is the error for a value that is not a boolean.
 func badBool(s string) *Exception {
-	if l, err := SplitList(s); err == nil && len(l) > 1 {
-		return errorf("expected boolean value but got a list")
-	}
-	return errorf("expected boolean value but got %q", s)
+	return errorf("expected boolean value but got \"%s\"", s)
 }
 
 // literalCmdWord reports whether the command name of c was a literal word, as
@@ -1610,4 +1560,14 @@ func literalCmdWord(c *Call) bool {
 	}
 	_, ok := w.Literal()
 	return ok
+}
+
+// nanOperand is the error for a lone NaN operand of an arithmetic command.
+func nanOperand(s, op string) error {
+	if n, ok := parseNumber(s); ok && n.k == kFloat && math.IsNaN(n.f) {
+		ex := errorf("can't use non-numeric floating-point value as operand of %q", op)
+		ex.ErrorCode = "ARITH DOMAIN {non-numeric floating-point value}"
+		return ex
+	}
+	return nil
 }

@@ -17,14 +17,6 @@ const (
 	scUnsigned
 )
 
-// scanSpec is one conversion of a scan format.
-type scanSpec struct {
-	flags int
-	width int
-	conv  rune
-	index int // 1-based argument index for %n$, else 0
-}
-
 // scanValidate checks a scan format against the number of variables and
 // returns the number of values it produces.
 func scanValidate(format []rune, numVars int) (int, error) {
@@ -116,9 +108,6 @@ func scanValidate(format []rune, numVars int) (int, error) {
 			ch = next()
 		case 'L':
 			flags |= scBig
-			ch = next()
-		case 'j', 'q', 'z', 't':
-			flags |= scLonger
 			ch = next()
 		}
 		if flags&scSuppress == 0 && numVars > 0 && objIndex >= numVars {
@@ -216,8 +205,6 @@ func scanCharSet(format []rune, i int) (func(rune) bool, int) {
 }
 
 var (
-	i31 = big.NewInt(1 << 31)
-	i32 = big.NewInt(1 << 32)
 	i63 = new(big.Int).Lsh(big.NewInt(1), 63)
 	i64 = new(big.Int).Lsh(big.NewInt(1), 64)
 )
@@ -226,7 +213,7 @@ var (
 // Tcl does, and returns it as text.
 func scanClamp(v *big.Int, flags int) (string, error) {
 	if flags&scBig != 0 {
-		if flags&scUnsigned != 0 && v.Sign() < 0 {
+		if flags&scUnsigned != 0 {
 			return "", errorf("unsigned bignum scans are invalid")
 		}
 		return v.String(), nil
@@ -242,20 +229,15 @@ func scanClamp(v *big.Int, flags int) (string, error) {
 			r = v
 		}
 	} else {
-		maxI := big.NewInt(math.MaxInt32)
-		minI := big.NewInt(math.MinInt32)
+		// Without a size modifier 8.6 stores a native wide integer: values
+		// that fit an unsigned 64-bit word wrap into the signed range.
+		maxI := new(big.Int).Sub(i63, big.NewInt(1))
+		minI := new(big.Int).Neg(i63)
 		switch {
 		case v.Cmp(minI) >= 0 && v.Cmp(maxI) <= 0:
 			r = v
-		case v.Sign() > 0 && v.Cmp(i32) < 0:
-			r = new(big.Int).Sub(v, i32)
-		case v.Sign() > 0 && v.Cmp(i63) >= 0 && v.Cmp(i64) < 0:
-			w := new(big.Int).Sub(v, i64)
-			if w.Cmp(minI) >= 0 && w.Cmp(maxI) <= 0 {
-				r = w
-			} else {
-				r = maxI
-			}
+		case v.Sign() > 0 && v.Cmp(i64) < 0:
+			r = new(big.Int).Sub(v, i64)
 		case v.Sign() > 0:
 			r = maxI
 		default:
@@ -361,9 +343,6 @@ scan:
 			ch = nextRune(format, &fi)
 		case 'L':
 			flags |= scBig
-			ch = nextRune(format, &fi)
-		case 'j', 'q', 'z', 't':
-			flags |= scLonger
 			ch = nextRune(format, &fi)
 		}
 		op, base, noskip := ch, 10, false
